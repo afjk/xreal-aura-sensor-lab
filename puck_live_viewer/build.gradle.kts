@@ -24,6 +24,7 @@ androidComponents.onVariants { variant ->
         assets.from(listOf("index.html", "attitude.js", "sensor_catalog.json").map { projectDir.parentFile.resolve(it) })
     }
     variant.sources.assets?.addGeneratedSourceDirectory(dashboard, CopyDashboardAssets::outputDirectory)
+    variant.sources.assets?.addStaticSourceDirectory("../web")
 }
 
 android {

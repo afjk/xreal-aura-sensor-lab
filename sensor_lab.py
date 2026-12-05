@@ -339,6 +339,10 @@ class Request(BaseHTTPRequestHandler):
                 self.send(200, self.server.setup_html, "text/html; charset=utf-8")
             elif target.path == "/attitude.js":
                 self.send(200, self.server.attitude_js, "application/javascript; charset=utf-8")
+            elif target.path in ("/gps.js", "/leaflet/leaflet.js", "/leaflet/leaflet.css"):
+                asset = HERE / "web" / target.path.lstrip("/")
+                mime = "text/css" if asset.suffix == ".css" else "application/javascript"
+                self.send(200, asset.read_bytes(), mime + "; charset=utf-8")
             elif not self.allowed():
                 self.send(403)
             elif target.path == "/api/setup" and self.server.setup:
