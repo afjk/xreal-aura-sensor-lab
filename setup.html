@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puckセットアップ | AURA Sensor Lab</title>
+<title>接続 | AURA Sensor Lab</title>
 <style>
 :root{color-scheme:dark;font:15px system-ui,sans-serif;background:#121714;color:#e7eee9;--muted:#a9b8ad;--green:#a0e6b3;--line:#34433a}
 *{box-sizing:border-box}body{margin:0}main{width:min(680px,100%);margin:0 auto;padding:clamp(20px,5vw,50px) 18px}
@@ -21,13 +21,21 @@ h2{font-size:15px}.steps p,.hint{color:var(--muted);font-size:13px;margin-top:3p
 button{font:inherit;font-weight:650;color:#152219;background:var(--green);border:0;border-radius:8px;padding:10px 14px;cursor:pointer}
 button:focus-visible{outline:2px solid var(--green);outline-offset:4px}
 button:disabled{opacity:.5;cursor:default}
+.choices{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.choices button{background:#26362c;color:#e7eee9}
 .error{margin:14px 0;color:#ffb5a0;white-space:pre-line;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <main>
   <p class="brand">AURA Sensor Lab</p>
-  <h1>Puckセットアップ</h1>
+  <h1 id="title">接続を確認中</h1>
+  <p class="instructions" id="direct-hint" hidden></p>
+  <div class="choices">
+    <button id="glasses" hidden>グラス直挿しを使う</button>
+    <button id="puck" hidden>Puckセットアップを開く</button>
+  </div>
+  <section id="puck-setup" hidden>
   <p class="instructions">グラスをPuckにつなぎ、Puckの充電用USB-CポートをこのPCにつなぎます。Puckをロック解除してから進めてください。</p>
   <div class="steps">
     <ol class="steps" style="border:0;border-radius:0">
@@ -37,6 +45,7 @@ button:disabled{opacity:.5;cursor:default}
     </ol>
     <div class="actions"><button id="next" disabled>確認中</button><p class="hint" id="progress" role="status"></p></div>
   </div>
+  </section>
   <p class="error" id="error" role="alert" hidden></p>
 </main>
 <script>
@@ -57,6 +66,17 @@ const operations={prepare:'Google公式のADBを準備しています…',instal
 const request=(suffix,method='GET')=>fetch('/api/setup'+suffix,{method,cache:'no-store',headers:{'X-Viewer-Key':key}});
 const errorText=text=>{$('error').textContent=text||'';$('error').hidden=!text;};
 function render(state){
+  if(state.viewing){location.replace('/#'+key);return;}
+  const isPuck=state.mode==='puck';
+  $('title').textContent=isPuck?'Puckセットアップ':state.mode==='glasses'?'グラス直挿し':'接続方法を選択';
+  $('direct-hint').hidden=isPuck;
+  $('direct-hint').textContent=state.mode==='glasses'
+    ?'グラスのUSB Ethernetを待っています。データ通信対応のUSB-Cケーブルで接続すると、センサーの表示が始まります。'
+    :'グラスをUSB-Cで直接つなぐと、自動でセンサーを表示します。Puck経由で使う場合はPuckセットアップを選んでください。';
+  $('puck-setup').hidden=!isPuck;
+  $('glasses').hidden=!state.allow_glasses||state.mode==='glasses';
+  $('puck').hidden=!state.allow_puck||isPuck;
+  $('glasses').disabled=$('puck').disabled=submitting||Boolean(state.operation);
   $('adb').textContent=state.adb===null?'確認中':state.adb?'準備済み':'初回にGoogle公式のPlatform-Toolsを取得します。';
   $('device').textContent=state.adb?devices[state.device]:'ADBの準備後に確認します。';
   $('apk').textContent=state.installed&&state.apk==='current'?'インストール完了':packages[state.apk];
@@ -70,7 +90,6 @@ function render(state){
   next.disabled=submitting||Boolean(state.operation)||!action;
   $('progress').textContent=operations[state.operation]||'';
   errorText(state.error||state.probe_error);
-  if(state.viewing)location.replace('/#'+key);
 }
 async function refresh(){
   try{
@@ -79,17 +98,19 @@ async function refresh(){
     render(await response.json());
   }catch(error){next.disabled=true;errorText(error.message);}
 }
-next.onclick=async()=>{
-  if(!action||submitting)return;
+async function submit(selected){
+  if(!selected||submitting)return;
   submitting=true;
   next.disabled=true;
   try{
-    const response=await request('/'+action,'POST');
+    const response=await request('/'+selected,'POST');
     if(!response.ok)throw Error((await response.json()).error||'処理を開始できませんでした。');
     await refresh();
   }catch(error){errorText(error.message);}
   finally{submitting=false;}
-};
+}
+next.onclick=()=>submit(action);
+for(const mode of ['glasses','puck'])$(mode).onclick=()=>submit(mode);
 async function monitor(){
   while(true){await refresh();await new Promise(resolve=>setTimeout(resolve,850));}
 }

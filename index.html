@@ -41,6 +41,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;max-height:200px;over
 .search{display:block;width:calc(100% - 24px);margin:9px 12px 2px;background:#151c17;border:1px solid var(--line);border-radius:7px;color:inherit;font:inherit;padding:7px 8px}
 #meaning{color:var(--muted);font-size:13px;line-height:1.55;margin-top:8px;min-height:1.6em}
 .instrument-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#pose-panel.glasses-only{grid-template-columns:minmax(0,1fr)}
 .model-panes{display:grid;grid-template-columns:minmax(0,1fr) 138px;gap:11px;align-items:center}
 .model{display:block;width:100%;height:clamp(174px,24vw,275px);background:#151c17;border:1px solid var(--line);border-radius:7px}
 .compass{width:112px;aspect-ratio:1;border:1px solid #647d69;border-radius:50%;position:relative;margin:3px auto 8px;color:var(--muted);font-size:11px}
@@ -196,7 +197,7 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
       <div id="glasses-pose-values" class="data-grid"></div><p class="state-note">矢印はグラスの正面。方位はグラスの磁気を使った校正前の推定値です。</p>
     </div>
   </section>
-  <section class="panel">
+  <section id="puck-pose-panel" class="panel" hidden>
     <div class="panel-head"><h2>Puck</h2><small id="puck-pose-state"></small></div>
     <div class="pane">
       <div class="model-panes"><canvas id="puck-model" class="model" aria-label="Puckの3D姿勢"></canvas><div><div id="puck-compass" class="compass" aria-label="デバイスから見た磁北"><span class="front">前</span><span class="right">右</span><span class="back">後</span><span class="left">左</span><i class="needle" hidden></i></div><p id="puck-heading" class="compass-meta">磁北の値を待っています</p></div></div>
@@ -424,6 +425,9 @@ async function refresh() {
       }
       $('gallery').dataset.mode=status.mode;
       $('gallery-puck-device').hidden=status.mode!=='puck';
+      $('puck-pose-panel').hidden=status.mode!=='puck';
+      $('pose-panel').classList.toggle('glasses-only',status.mode==='glasses');
+      $('source').hidden=status.mode==='glasses';
       if(initialTabPending){
         initialTabPending=false;
         if(!$(initialView+'-tab').hidden)tab(initialView);
@@ -565,6 +569,7 @@ function showPose(data) {
   const gps=data.gps.fix;
   const localDeclination = gps && !gps.cached && receivedAgo(gps)<300000 && Number.isFinite(gps.declination_deg) ? gps.declination_deg : null;
   for (const [name,model] of models) {
+    if(name==='puck'&&$('puck-pose-panel').hidden)continue;
     const pose=data.pose[name];
     model.set(pose);
     const live=pose?.age_s<2.5;

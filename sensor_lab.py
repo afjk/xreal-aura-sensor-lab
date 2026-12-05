@@ -29,7 +29,7 @@ from transport import (APP_HOME, DIRECT_HOSTS, Puck, adb_path, apk_path, choose_
 from attitude import Attitude
 from descriptions import describe
 from puck_input import InputBridge
-from puck_setup import PuckSetup
+from puck_setup import ConnectionSetup
 
 
 SCHEMA = "aura.sensor.v1"
@@ -389,7 +389,8 @@ class Request(BaseHTTPRequestHandler):
             self.send(403)
             return
         try:
-            if self.server.setup and self.path in ("/api/setup/prepare", "/api/setup/install", "/api/setup/viewer"):
+            if self.server.setup and self.path in ("/api/setup/glasses", "/api/setup/puck",
+                                                   "/api/setup/prepare", "/api/setup/install", "/api/setup/viewer"):
                 self.server.setup.submit(self.path.rsplit("/", 1)[1])
                 self.send(202)
             elif hub is None:
@@ -479,6 +480,8 @@ def arguments():
     args = parser.parse_args()
     if args.depth and args.no_camera:
         parser.error("--depth と --no-camera は同時に指定できません。")
+    if args.depth and (args.mode == "glasses" or args.host):
+        parser.error("--depth はPuck接続で使用してください。")
     if args.setup_puck and (args.stdout or args.mode == "glasses" or args.host):
         parser.error("--setup-puck は --stdout、--mode glasses、--host と同時に使えません。")
     if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
@@ -494,25 +497,30 @@ def can_open_setup(args):
     return not args.stdout and args.duration is None and args.log is None
 
 
-def resolve_connection(args):
-    hosts = (args.host,) if args.host else DIRECT_HOSTS
-    if args.mode == "glasses" or (args.mode == "auto" and args.host):
-        return "glasses", hosts, None, None
+def resolve_connection(args, mode, hosts):
+    if mode != "puck":
+        host = direct_hosts(hosts)
+        if host:
+            return "glasses", host, None, None
+        if mode == "glasses":
+            raise SetupRequired("グラスのUSB Ethernetを待っています。USB-C接続とIP設定を確認してください。")
     interactive = can_open_setup(args)
-    adb = adb_path(download=args.mode == "puck" and not interactive)
-    serial = choose_puck(adb, args.serial)
+    adb = adb_path(download=mode == "puck" and not interactive)
+    try:
+        serial = choose_puck(adb, args.serial)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        if interactive:
+            raise SetupRequired(str(error)) from error
+        raise
     if serial:
-        return "puck", hosts, adb, serial
-    if args.mode == "puck":
+        return "puck", None, adb, serial
+    if mode == "puck":
         raise SetupRequired("Puckを認識できません。USBデバッグを有効にして、Puck上でMac/PCを許可してください。")
-    host = direct_hosts(hosts)
-    if host:
-        return "glasses", (host,), None, None
     if not adb and not interactive:
         adb = adb_path(download=True)
         serial = choose_puck(adb, args.serial)
         if serial:
-            return "puck", hosts, adb, serial
+            return "puck", None, adb, serial
     raise SetupRequired("接続を検出できません。Puckは --mode puck、グラス直挿しは --mode glasses を指定できます。")
 
 
@@ -527,7 +535,7 @@ def main():
     server = None
     threads = []
 
-    def start_capture(mode, hosts, adb, serial):
+    def start_capture(mode, host, adb, serial):
         nonlocal hub, puck, input_bridge
         if args.depth and mode != "puck":
             raise RuntimeError("深度はPuck USB接続で利用できます。")
@@ -559,7 +567,7 @@ def main():
                 input_bridge = InputBridge(puck, hub, halt)
                 threads.append(start_thread("Puck physical controls", input_bridge.run))
         else:
-            threads.extend(run_direct(hosts, hub, halt))
+            threads.extend(run_direct(host, hub, halt))
         if server is not None:
             server.attach(hub, puck, cameras, gps, inputs, hands, head)
 
@@ -567,10 +575,16 @@ def main():
         if not args.stdout:
             server = Server(args.port, args.captures, args.depth)
         setup = args.setup_puck
+        mode = args.mode
+        if args.depth or setup:
+            mode = "puck"
+        elif args.host and mode == "auto":
+            mode = "glasses"
+        hosts = (args.host,) if args.host else DIRECT_HOSTS
         setup_error = None
         if not setup:
             try:
-                connection = resolve_connection(args)
+                connection = resolve_connection(args, mode, hosts)
             except SetupRequired:
                 if not can_open_setup(args):
                     raise
@@ -581,13 +595,13 @@ def main():
                 except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                     if connection[0] != "puck" or not can_open_setup(args):
                         raise
-                    setup, setup_error = True, str(error)
+                    setup, mode, setup_error = True, "puck", str(error)
         if setup:
             server.setup_html = (HERE / "setup.html").read_bytes()
-            server.setup = PuckSetup(args.serial, args.apk, halt,
-                                    lambda adb, serial: start_capture("puck", (), adb, serial))
+            server.setup = ConnectionSetup(mode, hosts, args.serial, args.apk, halt, start_capture,
+                                           allow_glasses=not args.depth, allow_puck=mode != "glasses")
             server.setup.update(error=setup_error)
-            threads.append(start_thread("Puck setup", server.setup.run))
+            threads.append(start_thread("Connection setup", server.setup.run))
         if args.duration:
             deadline = time.monotonic() + args.duration
         if server is not None:

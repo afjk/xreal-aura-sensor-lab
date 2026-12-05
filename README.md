@@ -6,6 +6,8 @@ XREAL AURAのセンサー値をブラウザで見ながら、プログラムで�
 
 Apple Silicon MacとWindows x64向けの配布版は[Releases](https://github.com/afjk/xreal-aura-sensor-lab/releases)から `AURA-Sensor-Lab.zip` を取得し、展開して `Start-Mac.command` または `Start-Windows.cmd` を開きます。配布ZIPにはPuck用APKが入っています。
 
+**グラスだけで使う場合**は、Macでは `Start-Glasses-Mac.command`、Windowsでは `Start-Glasses-Windows.cmd` を開き、データ通信対応のUSB-Cケーブルでグラスを直接つないでください。接続を待ってから、グラスの姿勢・方位・センサー波形を表示します。ADBやAPKのインストールは不要です。
+
 ### ソースから起動
 
 このリポジトリを取得し、Python 3.10以上を用意します。Pythonパッケージの追加は不要です。Macでは `Start-Mac.command`、Windowsでは `Start-Windows.cmd` を開きます。ターミナルからは `python3 sensor_lab.py`、Windowsでは `py -3 sensor_lab.py` でも起動できます。
@@ -14,7 +16,7 @@ Puckを使う場合は、先に[専用APKをビルド](#puck用apkをソース�
 
 | 接続 | 手順 | 取得内容 |
 |---|---|---|
-| グラス直挿し | グラスをPCにUSB-Cで直結。自動検出できなければ `--mode glasses` | IMU 2基、磁気、タイミング、未解読ステータス。元のUSB Ethernetパケットも保存 |
+| グラス直挿し | 通常ランチャーで自動検出。直挿し専用ランチャーまたは `--mode glasses` でも起動可能 | IMU 2基、磁気、タイミング、未解読ステータス。元のUSB Ethernetパケットも保存 |
 | Puck | グラスをPuck右側のグラス用ポートに接続。Mac/PCをPuckの充電ポートに接続。PuckでUSBデバッグを有効化し、初回だけPCを許可 | Puckのセンサーとグラスの動的センサー。グラスの6DoF・手の関節・RGB・深度をライブ表示 |
 
 Puck接続では、ADBがなければ初回にGoogle公式Platform-Toolsから取得し、APKをUSB経由でインストールします。Android Studioは不要です。開始時はPuckをロック解除してください。Windowsの直挿しはUSB NCM標準ドライバーがあるWindows 11を対象としています。WindowsでADBに出てこない場合は、WindowsがPuckのADBインターフェースを認識しているか確認してください。
