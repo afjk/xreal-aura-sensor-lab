@@ -1,0 +1,104 @@
+name: Build release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-assets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    name: Build and sign Puck APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager=$(command -v sdkmanager || printf '%s/cmdline-tools/latest/bin/sdkmanager' "$ANDROID_HOME")
+          "$sdkmanager" --licenses < <(yes) > /dev/null
+          "$sdkmanager" --install 'platforms;android-37.2' 'build-tools;36.0.0'
+      - name: Build APK
+        env:
+          VERSION_NAME: ${{ github.event.release.tag_name || 'ci' }}
+        run: |
+          ./gradlew -p puck_live_viewer --no-daemon assembleRelease \
+            "-PauraVersionName=$VERSION_NAME" "-PauraVersionCode=$GITHUB_RUN_NUMBER"
+      - name: Sign and verify APK
+        env:
+          AURA_ANDROID_SIGNING: ${{ secrets.AURA_ANDROID_SIGNING }}
+        run: >-
+          python3 tools/sign_apk.py "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          puck_live_viewer/build/outputs/apk/release/AuraLiveViewer-release-unsigned.apk
+          out/AuraLiveViewer.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: puck-apk
+          path: out/AuraLiveViewer.apk
+          if-no-files-found: error
+
+  bundle:
+    name: Package Mac and Windows distribution
+    needs: apk
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.11.20'
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: puck-apk
+          path: apk
+      - name: Test and package
+        run: |
+          uv run --no-project --python 3.13.13 python -m unittest -v
+          uv run --no-project --python 3.13.13 --with 'pyinstaller==6.22.3' \
+            python tools/package_release.py --apk apk/AuraLiveViewer.apk --output dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-assets
+          path: |
+            dist/AURA-Sensor-Lab.zip
+            dist/AuraLiveViewer.apk
+          if-no-files-found: error
+
+  attach:
+    name: Attach assets to the GitHub Release
+    if: github.event_name == 'release'
+    needs: bundle
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-assets
+          path: dist
+      - name: Upload missing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          existing=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' -- "$RELEASE_TAG")
+          for asset in AURA-Sensor-Lab.zip AuraLiveViewer.apk; do
+            if ! grep -Fxq -- "$asset" <<< "$existing"; then
+              gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" "dist/$asset"
+            fi
+          done

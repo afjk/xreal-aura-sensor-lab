@@ -4,6 +4,10 @@ XREAL AURAのセンサー値をブラウザで見ながら、プログラムで�
 
 ## 起動
 
+Apple Silicon MacとWindows x64向けの配布版は[Releases](https://github.com/afjk/xreal-aura-sensor-lab/releases)から `AURA-Sensor-Lab.zip` を取得し、展開して `Start-Mac.command` または `Start-Windows.cmd` を開きます。配布ZIPにはPuck用APKが入っています。
+
+### ソースから起動
+
 このリポジトリを取得し、Python 3.10以上を用意します。Pythonパッケージの追加は不要です。Macでは `Start-Mac.command`、Windowsでは `Start-Windows.cmd` を開きます。ターミナルからは `python3 sensor_lab.py`、Windowsでは `py -3 sensor_lab.py` でも起動できます。
 
 Puckを使う場合は、先に[専用APKをビルド](#puck用apkをソースからビルド)します。グラスをPCに直挿しする場合は、そのまま起動できます。
@@ -19,7 +23,9 @@ Puck接続では、ADBがなければ初回にGoogle公式Platform-Toolsから�
 
 初回やAPKの更新時は、Macでは `Setup-Puck-Mac.command`、Windowsでは `Setup-Puck-Windows.cmd` を開きます。画面にADBの準備状況とPuckのUSB接続状態が表示されます。Puckに「USBデバッグを許可」のダイアログが出たら許可してください。
 
-「APKをインストール」または「APKを更新」を押すと、ビルドしたAPKをPuckに転送し、インストール後のファイルを確認します。同じAPKがすでに入っていれば、すぐに「ライブビューアを起動」に進めます。通常ランチャーでPuckを認識できない場合も、この画面からUSB接続の準備を続けられます。
+「APKをインストール」または「APKを更新」を押すと、同梱またはビルド済みのAPKをPuckに転送し、インストール後のファイルを確認します。同じAPKがすでに入っていれば、すぐに「ライブビューアを起動」に進めます。通常ランチャーでPuckを認識できない場合も、この画面からUSB接続の準備を続けられます。
+
+開発用APKから初めて配布版に切り替える際に署名の違いが表示された場合は、Puckから開発用のAURA Live Viewerを削除してから、配布版をインストールしてください。配布版どうしは同じ署名を使います。
 
 ## ビューア
 
@@ -101,3 +107,9 @@ python3 -m unittest -v
 ```
 
 AURAのIMUパケット形式は0xcaff/xr-toolsを参考にしました。付属のライセンス文書は [xr-tools](licenses/xr-tools-MIT.txt) と [Gradle Wrapper](licenses/gradle-wrapper-Apache-2.0.txt) です。
+
+## Releaseの公開
+
+GitHubでこのワークフローを含むコミットにタグを付けてReleaseを公開すると、[Build release assets](.github/workflows/release.yml) が署名済みの `AuraLiveViewer.apk` と、それを同梱した `AURA-Sensor-Lab.zip` をReleaseに添付します。Actionsタブの手動実行では、公開せずに同じ2ファイルを実行結果から取得できます。
+
+APKの署名にはリポジトリのActions Secret `AURA_ANDROID_SIGNING` を使います。配布済みのAPKを上書き更新できるよう、Release間で同じ鍵を維持してください。

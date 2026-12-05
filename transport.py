@@ -36,7 +36,8 @@ USB_STREAMS = {
     52996: (b"\x27\x31", 32, "timing", "Timing counter", 120),
     52991: (b"\x28\x41", 64, "status", "Status words", 16),
 }
-APK_NAME = "AuraLiveViewer-debug.apk"
+APK_NAME = "AuraLiveViewer.apk"
+DEV_APK_NAME = "AuraLiveViewer-debug.apk"
 APP_ID = "dev.aura.liveviewer"
 DEVICE_PORT = 18766
 ADB_ROOT = APP_HOME / ".tools"
@@ -218,7 +219,8 @@ def choose_puck(executable, requested=None, rows=None):
 def apk_path(override=None):
     candidates = [Path(override)] if override else [
         APP_HOME / APK_NAME,
-        HERE / "puck_live_viewer" / "build" / "outputs" / "apk" / "debug" / APK_NAME,
+        APP_HOME / DEV_APK_NAME,
+        HERE / "puck_live_viewer" / "build" / "outputs" / "apk" / "debug" / DEV_APK_NAME,
     ]
     for candidate in candidates:
         if candidate.is_file():

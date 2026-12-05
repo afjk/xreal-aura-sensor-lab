@@ -12,6 +12,8 @@ android {
         applicationId = "dev.aura.liveviewer"
         minSdk = 30
         targetSdk = 34
+        versionCode = providers.gradleProperty("auraVersionCode").map(String::toInt).getOrElse(1)
+        versionName = providers.gradleProperty("auraVersionName").getOrElse("dev")
         ndk { abiFilters += "arm64-v8a" }
     }
 
