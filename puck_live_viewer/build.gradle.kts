@@ -2,6 +2,30 @@ plugins {
     id("com.android.application") version "9.5.3"
 }
 
+abstract class CopyDashboardAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val assets: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copyAssets() {
+        files.sync { from(assets); into(outputDirectory) }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val dashboard = tasks.register<CopyDashboardAssets>("copy${variant.name.replaceFirstChar(Char::uppercase)}DashboardAssets") {
+        assets.from(listOf("index.html", "attitude.js", "sensor_catalog.json").map { projectDir.parentFile.resolve(it) })
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(dashboard, CopyDashboardAssets::outputDirectory)
+}
+
 android {
     namespace = "dev.aura.liveviewer"
     compileSdk {

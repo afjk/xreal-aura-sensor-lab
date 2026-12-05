@@ -5,6 +5,16 @@ XREAL AURAのセンサー値をブラウザで見ながら、プログラムで�
 
 ## 起動
 
+### グラスとCompute Puckだけで見る
+
+スタンドアロン表示に対応した `AuraLiveViewer.apk` を一度Puckにインストールしてください。以後はグラスをPuckのグラス用ポートにつなぎ、Android XRのアプリ一覧から **AURA Live Viewer** を開くと、PC接続やADBを使わずに確認できます。
+
+ウィンドウを移動するには、外枠の辺にポインターを合わせ、枠が光ったらピンチしたまま目的の位置へドラッグして離します。四隅をつかむとサイズを変更できます。
+
+ホームにはMac・Windows版と共通のライブギャラリーが開きます。カードを選ぶと、グラスとPuckの3D姿勢・コンパス、6DoFの軌跡、左右の手の3D骨格、RGB・深度、GNSS衛星、入力、センサー波形と生の値を詳しく見られます。初回は画面上のボタンから必要な権限を許可してください。単体モードでは「Puck入力」を開くと、物理タッチパッド（IQS9150）に触れた指の位置を表示します。ホームでも「タッチパッドを計測」で有効にできます。計測中の画面操作には手のピンチを使い、「計測を終了」または「戻る」でパッドのカーソル操作に戻ります。JSONLのファイル記録にはデスクトップ版を使います。
+
+### MacまたはWindowsで見る
+
 Apple Silicon MacとWindows x64向けの配布版は[Releases](https://github.com/afjk/xreal-aura-sensor-lab/releases)から `AURA-Sensor-Lab.zip` を取得し、展開して `Start-Mac.command` または `Start-Windows.cmd` を開きます。配布ZIPにはPuck用APKが入っています。
 
 **グラスだけで使う場合**は、Macでは `Start-Glasses-Mac.command`、Windowsでは `Start-Glasses-Windows.cmd` を開き、データ通信対応のUSB-Cケーブルでグラスを直接つないでください。接続を待ってから、グラスの姿勢・方位・センサー波形を表示します。ADBやAPKのインストールは不要です。

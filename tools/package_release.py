@@ -23,7 +23,7 @@ DESKTOP_FILES = (
     "README.md", "Start-Mac.command", "Start-Windows.cmd", "Start-Glasses-Mac.command",
     "Start-Glasses-Windows.cmd", "Setup-Puck-Mac.command",
     "Setup-Puck-Windows.cmd", "sensor_lab.py", "transport.py", "attitude.py", "attitude.js",
-    "aura_imu.py", "descriptions.py", "puck_input.py", "puck_setup.py", "index.html", "setup.html",
+    "aura_imu.py", "descriptions.py", "sensor_catalog.json", "puck_input.py", "puck_setup.py", "index.html", "setup.html",
 )
 
 
@@ -44,7 +44,7 @@ def bundle_macos(target, work):
         "--noconfirm", "--onefile", "--name", "aura-sensor-lab-mac",
         "--distpath", str(target), "--workpath", str(work / "work"), "--specpath", str(work),
         "--add-data", f"{ROOT / 'index.html'}:.", "--add-data", f"{ROOT / 'setup.html'}:.",
-        "--add-data", f"{ROOT / 'attitude.js'}:.", str(ROOT / "sensor_lab.py"),
+        "--add-data", f"{ROOT / 'sensor_catalog.json'}:.", "--add-data", f"{ROOT / 'attitude.js'}:.", str(ROOT / "sensor_lab.py"),
     ])
     launcher = target / "aura-sensor-lab-mac"
     subprocess.run(["codesign", "--verify", launcher], check=True)

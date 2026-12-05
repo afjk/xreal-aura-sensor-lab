@@ -10,6 +10,8 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.util.function.Consumer;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -18,11 +20,11 @@ final class GpsFeed implements LocationListener {
     private static final String PROVIDER = LocationManager.GPS_PROVIDER;
     private final LocationManager location;
     private final Handler handler;
-    private final SensorFeed output;
+    private final Consumer<JSONObject> output;
     private boolean listening;
     private boolean fixed;
 
-    GpsFeed(LocationManager location, Handler handler, SensorFeed output) {
+    GpsFeed(LocationManager location, Handler handler, Consumer<JSONObject> output) {
         this.location = location;
         this.handler = handler;
         this.output = output;
@@ -85,7 +87,7 @@ final class GpsFeed implements LocationListener {
         try {
             var field = new GeomagneticField((float) sample.getLatitude(), (float) sample.getLongitude(),
                     sample.hasAltitude() ? (float) sample.getAltitude() : 0f, sample.getTime());
-            output.event(base("gps_fix")
+            output.accept(base("gps_fix")
                     .put("state", cached ? "cached" : "fixed")
                     .put("cached", cached)
                     .put("age_ms_at_read", Math.max(0, (SystemClock.elapsedRealtimeNanos()
@@ -119,7 +121,7 @@ final class GpsFeed implements LocationListener {
                             .put("elevation_deg", status.getElevationDegrees(i))
                             .put("used_in_fix", status.usedInFix(i)));
                 }
-                output.event(base("gps_satellites").put("state", fixed ? "fixed" : "searching")
+                output.accept(base("gps_satellites").put("state", fixed ? "fixed" : "searching")
                         .put("visible", status.getSatelliteCount()).put("used", used).put("satellites", entries));
             } catch (JSONException error) {
                 Log.w(ViewerActivity.TAG, "GNSS status serialization", error);
@@ -129,7 +131,7 @@ final class GpsFeed implements LocationListener {
 
     private void state(String state) {
         try {
-            output.event(base("gps_status").put("state", state));
+            output.accept(base("gps_status").put("state", state));
         } catch (JSONException error) {
             Log.w(ViewerActivity.TAG, "GPS status serialization", error);
         }

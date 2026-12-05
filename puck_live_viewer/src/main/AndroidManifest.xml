@@ -12,9 +12,14 @@
 
     <application android:label="AURA Live Viewer" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <property android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
-            android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_MANAGED" />
-        <activity android:name=".ViewerActivity" android:exported="true">
+        <activity android:name=".ViewerActivity" android:exported="true"
+            android:taskAffinity="dev.aura.liveviewer.stream" android:excludeFromRecents="true">
+            <property android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_MANAGED" />
+        </activity>
+        <activity android:name=".StandaloneActivity" android:exported="true">
+            <property android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_HOME_SPACE" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

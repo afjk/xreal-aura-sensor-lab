@@ -27,24 +27,12 @@ if str(HERE) not in sys.path:
 from transport import (APP_HOME, DIRECT_HOSTS, Puck, adb_path, apk_path, choose_puck,
                        direct_hosts, run_direct, start_thread)
 from attitude import Attitude
-from descriptions import describe
+from descriptions import ANDROID_FIELDS, VENDOR_FIELDS, describe
 from puck_input import InputBridge
 from puck_setup import ConnectionSetup
 
 
 SCHEMA = "aura.sensor.v1"
-ANDROID_FIELDS = {
-    1: (["x", "y", "z"], "m/s²"), 2: (["x", "y", "z"], "µT"),
-    4: (["x", "y", "z"], "rad/s"), 5: (["light"], "lx"), 6: (["pressure"], "hPa"),
-    8: (["distance"], "cm"), 9: (["x", "y", "z"], "m/s²"),
-    10: (["x", "y", "z"], "m/s²"), 11: (["x", "y", "z", "w", "accuracy"], None),
-    12: (["humidity"], "%"), 13: (["temperature"], "°C"),
-    14: (["x", "y", "z", "bias_x", "bias_y", "bias_z"], "µT"),
-    15: (["x", "y", "z", "w"], None),
-    16: (["x", "y", "z", "bias_x", "bias_y", "bias_z"], "rad/s"),
-    20: (["x", "y", "z", "w", "accuracy"], None), 34: (["on_body"], None),
-    35: (["x", "y", "z", "bias_x", "bias_y", "bias_z"], "m/s²"),
-}
 
 
 def encode(event):
@@ -57,12 +45,7 @@ def enrich(event):
     describe(event)
     if "fields" in event:
         return
-    fields, unit = ANDROID_FIELDS.get(event.get("type_id"), (None, None))
-    string_type = event.get("type", "")
-    if string_type == "com.google.sensor.gyro_temperature":
-        fields, unit = ["temperature"], "°C"
-    elif string_type.startswith("com.google.matrix.sensor.magnetic_field"):
-        fields = ["x", "y", "z", "bias_x", "bias_y", "bias_z"] if string_type.endswith("uncalibrated") else ["x", "y", "z"]
+    fields, unit = VENDOR_FIELDS.get(event.get("type"), ANDROID_FIELDS.get(event.get("type_id"), (None, None)))
     if fields:
         event.update(fields=fields, units=[unit] * len(fields))
 
