@@ -4,14 +4,16 @@ import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.os.Handler;
 import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
 
 final class DashboardSensors extends AndroidSensors {
     private final JSONObject catalog;
@@ -72,17 +74,27 @@ final class DashboardSensors extends AndroidSensors {
         boolean fresh(long now) { return received >= 0 && now - received < 2000 && values.length >= 3; }
     }
 
-    @Override synchronized void defineSensor(Sensor s, JSONObject definition) {
-        String id = definition.optString("sensor");
-        JSONObject standard = catalog.optJSONObject("android").optJSONObject(Integer.toString(s.getType()));
-        JSONObject vendor = catalog.optJSONObject("vendor").optJSONObject(s.getStringType());
+    static void describe(JSONObject definition, JSONObject catalog) {
+        String name = definition.optString("name");
+        JSONObject standard =
+                catalog.optJSONObject("android")
+                        .optJSONObject(Integer.toString(definition.optInt("type_id")));
+        JSONObject vendor =
+                catalog.optJSONObject("vendor").optJSONObject(definition.optString("type"));
         JSONObject info = vendor != null ? vendor : standard;
         try {
-            String label = info != null ? info.getString("label") : s.getName();
-            if (s.getName().startsWith("main ")) label = "主 " + label;
-            if (s.getName().startsWith("minor ")) label = "副 " + label;
-            if (s.getName().startsWith("temperature of ntc")) label += " " + s.getName().substring("temperature of ".length()).toUpperCase(java.util.Locale.ROOT);
-            definition.put("label", label + (s.isWakeUpSensor() ? "（Wake-up）" : "")).put("meaning",
+            String label = info != null ? info.getString("label") : name;
+            if (name.startsWith("main ")) label = "主 " + label;
+            if (name.startsWith("minor ")) label = "副 " + label;
+            if (name.startsWith("temperature of ntc"))
+                label +=
+                        " "
+                                + name.substring("temperature of ".length())
+                                        .toUpperCase(java.util.Locale.ROOT);
+            definition
+                    .put("label", label + (definition.optBoolean("wakeup") ? "（Wake-up）" : ""))
+                    .put(
+                            "meaning",
                     info != null ? info.getString("meaning") : "Androidが公開するチャンネル。生データは機器が報告した順に表示します。");
             JSONObject measurement = vendor != null && vendor.has("fields") ? vendor : standard;
             if (measurement != null && measurement.has("fields")) {
@@ -92,6 +104,12 @@ final class DashboardSensors extends AndroidSensors {
                 definition.put("fields", fields).put("units", units);
             }
         } catch (JSONException e) { throw new IllegalArgumentException(e); }
+    }
+
+    @Override
+    synchronized void defineSensor(Sensor s, JSONObject definition) {
+        String id = definition.optString("sensor");
+        describe(definition, catalog);
         var channel = new Channel(definition);
         bySensor.put(s, channel);
         channels.put(id, channel);

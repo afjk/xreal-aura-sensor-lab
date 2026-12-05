@@ -18,11 +18,15 @@ final class SensorFeed extends AndroidSensors {
 
     private static final int CAPACITY = 32768;
     private final String[] ring = new String[CAPACITY];
-    private final Map<Sensor, String> sensors = new HashMap<>();
+
+    private record Id(String plain, String quoted) {}
+
+    private final Map<Sensor, Id> sensors = new HashMap<>();
     private final Map<String, String> definitions = new HashMap<>();
     private final Map<String, String> stateSnapshot = new LinkedHashMap<>();
     private long next = 1;
     private boolean closed;
+    volatile DatasetRecorder recorder;
 
     SensorFeed(SensorManager manager, Handler handler) {
         super(manager, handler, SensorManager.SENSOR_DELAY_FASTEST);
@@ -30,13 +34,13 @@ final class SensorFeed extends AndroidSensors {
 
     @Override void defineSensor(Sensor sensor, JSONObject definition) {
         String id = JSONObject.quote(definition.optString("sensor"));
-        sensors.put(sensor, id);
+        sensors.put(sensor, new Id(definition.optString("sensor"), id));
         define(id, definition.toString());
     }
 
     @Override void removeSensor(Sensor sensor) {
         var id = sensors.remove(sensor);
-        if (id != null) removeDefinition(id);
+        if (id != null) removeDefinition(id.quoted());
     }
 
     @Override void stop() {
@@ -45,9 +49,12 @@ final class SensorFeed extends AndroidSensors {
     }
 
     @Override void sample(Sensor sensor, long timestamp, Integer accuracy, float[] values) {
-        String id = sensors.get(sensor);
+        Id id = sensors.get(sensor);
         if (id == null) return;
-        var line = new StringBuilder(240).append("{\"kind\":\"sample\",\"sensor\":").append(id)
+        var line =
+                new StringBuilder(240)
+                        .append("{\"kind\":\"sample\",\"sensor\":")
+                        .append(id.quoted())
                 .append(",\"source\":\"").append(sensor.isDynamicSensor() ? "glasses" : "puck")
                 .append("\",\"device_time_ns\":\"").append(timestamp)
                 .append("\",\"clock\":\"android_elapsed_realtime\",\"accuracy\":")
@@ -67,11 +74,20 @@ final class SensorFeed extends AndroidSensors {
         }
         line.append(']');
         if (special != null) line.append(",\"nonfinite_float32_hex\":{").append(special).append('}');
-        append(line.append('}').toString());
+        append(line.append('}').toString(), id.plain());
     }
 
-    private synchronized void append(String line) {
+    private void append(String line) {
+        append(line, null);
+    }
+
+    private synchronized void append(String line, String sensorId) {
         if (closed) return;
+        var capture = recorder;
+        if (capture != null) {
+            var active = capture.run;
+            if (active != null) active.sensor(line, sensorId);
+        }
         long number = next++;
         ring[(int) (number % CAPACITY)] = "{\"transport_seq\":" + number + "," + line.substring(1);
         notifyAll();

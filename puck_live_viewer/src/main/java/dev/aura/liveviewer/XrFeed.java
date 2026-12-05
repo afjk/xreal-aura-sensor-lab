@@ -17,13 +17,12 @@ import androidx.xr.runtime.SessionConfigureSuccess;
 import androidx.xr.runtime.SessionCreateSuccess;
 import androidx.xr.runtime.math.Pose;
 
-import java.util.function.Consumer;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.UUID;
+import java.util.function.Consumer;
 
 final class XrFeed {
     private final Activity activity;
@@ -43,6 +42,7 @@ final class XrFeed {
     private String lastHeadState;
     private boolean running;
     private boolean focused;
+    boolean sampleHandJoints = true;
     private final Runnable poll = this::sample;
 
     XrFeed(Activity activity, Consumer<JSONObject> output, boolean useHead, boolean useHands) {
@@ -119,7 +119,7 @@ final class XrFeed {
         try {
             String timestamp = Long.toString(SystemClock.elapsedRealtimeNanos());
             Object headPose = head == null ? JSONObject.NULL : sampleHead(timestamp);
-            if (left != null) sampleHands(timestamp, headPose);
+            if (sampleHandJoints && left != null) sampleHands(timestamp, headPose);
             handler.postDelayed(poll, 33);
         } catch (RuntimeException | JSONException error) {
             running = false;
@@ -134,7 +134,12 @@ final class XrFeed {
         Object value = "tracking".equals(tracking) ? pose(state.getDevicePose()) : JSONObject.NULL;
         if ("tracking".equals(tracking) && value == JSONObject.NULL) tracking = "invalid";
         if (value != JSONObject.NULL || !tracking.equals(lastHeadState)) {
-            output.accept(frame("head_pose", timestamp).put("state", tracking).put("pose", value));
+            output.accept(
+                    frame("head_pose", timestamp)
+                            .put("state", tracking)
+                            .put("pose", value)
+                            .put("pose_read_ns", timestamp)
+                            .put("pose_target_ns", JSONObject.NULL));
             lastHeadState = tracking;
         }
         return value;
