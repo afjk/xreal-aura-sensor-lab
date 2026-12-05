@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AURA Sensor Lab</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#e7eee9;background:#121714;--panel:#1a211d;--line:#324037;--muted:#a9b8ad;--mint:#a0e6b3}
+*{box-sizing:border-box}
+body,h1,h2,h3,p{margin:0} [hidden]{display:none!important}
+main{width:min(1540px,100%);margin:auto;padding:clamp(14px,3vw,34px)}
+header,.panel-head,.actions,.metrics,.camera-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px} h1{font-size:clamp(24px,4vw,36px);letter-spacing:-.05em} h2{font-size:17px} h3{font-size:14px}
+small,.muted{color:var(--muted)} #connection{margin-top:5px;font-size:13px}
+button,select{font:inherit;color:inherit;border:1px solid var(--line);background:#25312a;border-radius:7px;padding:7px 10px}
+button{cursor:pointer} button:disabled{opacity:.54;cursor:default} button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#record[aria-pressed="true"]{background:#443026;color:#ffd6be;border-color:#855e43}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.tabs [aria-selected=true]{background:#354839;color:#d9f8df;border-color:#607b63}
+.workarea{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:14px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.panel-head{padding:12px 14px;border-bottom:1px solid var(--line)}
+.sensor-table{max-height:min(70vh,760px);overflow:auto;padding:6px}
+.sensor{width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:8px;text-align:left;background:none;border-color:transparent;padding:8px;font-size:13px}
+.sensor span:first-child{overflow-wrap:anywhere}.sensor small{white-space:nowrap;font-variant-numeric:tabular-nums}
+.sensor[aria-pressed=true]{background:#334438;border-color:#58735d}
+.pane{padding:14px}.pane + .pane{border-top:1px solid var(--line)}
+#selected-source{font-size:12px;margin-top:4px}
+.metrics{justify-content:flex-start;margin:10px 0;min-height:40px;gap:8px}
+.metric{border:1px solid var(--line);border-radius:7px;background:#202a23;min-width:80px;padding:5px 7px}
+.metric small,.metric strong{display:block}.metric strong{font:13px ui-monospace,Consolas,monospace;line-height:1.5}
+#axes{display:flex;gap:9px;flex-wrap:wrap;margin:3px 0 8px}
+#axes label{color:var(--muted);font-size:12px;cursor:pointer}
+#axes input{vertical-align:middle;accent-color:var(--mint)}
+#plot{display:block;width:100%;height:clamp(180px,25vw,325px);background:#151c17;border:1px solid var(--line);border-radius:7px}
+.data-work{display:flex;justify-content:space-between;align-items:center;gap:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;max-height:200px;overflow:auto;margin:9px 0 0;color:#cce6d2;font:12px/1.55 ui-monospace,Consolas,monospace}
+#record-info{color:var(--muted);margin:-8px 0 14px;overflow-wrap:anywhere;font-size:12px}
+.battery{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.battery-track{height:9px;width:25px;border:1px solid #7b9983;border-radius:3px;padding:1px}.battery-track i{display:block;height:100%;border-radius:1px;background:var(--mint)}
+.search{display:block;width:calc(100% - 24px);margin:9px 12px 2px;background:#151c17;border:1px solid var(--line);border-radius:7px;color:inherit;font:inherit;padding:7px 8px}
+#meaning{color:var(--muted);font-size:13px;line-height:1.55;margin-top:8px;min-height:1.6em}
+.instrument-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.model-panes{display:grid;grid-template-columns:minmax(0,1fr) 138px;gap:11px;align-items:center}
+.model{display:block;width:100%;height:clamp(174px,24vw,275px);background:#151c17;border:1px solid var(--line);border-radius:7px}
+.compass{width:112px;aspect-ratio:1;border:1px solid #647d69;border-radius:50%;position:relative;margin:3px auto 8px;color:var(--muted);font-size:11px}
+.compass span{position:absolute}.compass .front{top:4px;left:50%;transform:translateX(-50%)}.compass .back{bottom:4px;left:50%;transform:translateX(-50%)}
+.compass .left{top:44%;left:5px}.compass .right{top:44%;right:5px}
+.needle{position:absolute;inset:17%;transform:rotate(var(--north,0deg));transition:transform .16s linear;color:#e9ba69}
+.needle::before{content:'';position:absolute;top:17px;bottom:14px;left:calc(50% - 1px);width:2px;background:linear-gradient(#e9ba69 57%,#5e7067 57%)}
+.needle::after{content:'N';position:absolute;top:0;left:50%;transform:translateX(-50%);font:bold 12px system-ui;color:#f3c572}
+.compass-meta{text-align:center;font-variant-numeric:tabular-nums;color:#f1ce90;font-size:12px;line-height:1.55}
+.data-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:10px 0}
+.state-note{color:var(--muted);font-size:12px;line-height:1.65;margin-top:9px}
+.input-grid{display:grid;grid-template-columns:minmax(240px,380px) minmax(0,1fr);gap:14px;align-items:start}
+#touchpad{display:block;width:min(100%,235px);height:290px;margin:4px auto 10px;border:1px solid var(--line);border-radius:9px;background:#141b16}
+.values{font:12px/1.65 ui-monospace,Consolas,monospace;color:#cce6d2;min-height:24px}
+.keys{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.key{padding:6px 8px;background:#252e28;border:1px solid var(--line);border-radius:6px;font-size:12px}.key.pressed{background:#3c6846;border-color:#9adba7;color:#f1fff2}
+.hand-view{display:block;width:100%;height:clamp(240px,40vw,510px);background:#151c17;border:1px solid var(--line);border-radius:8px}
+.xr-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.xr-controls input{accent-color:var(--mint)}
+table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}.table-scroll{max-height:320px;overflow:auto}
+.camera-grid{display:grid;grid-template-columns:16fr 9fr;gap:14px}
+.camera-head{padding:11px 13px}.camera-box{position:relative;background:#111312;aspect-ratio:16/9}.camera-box.square{aspect-ratio:1}
+.camera-box canvas{display:block;width:100%;height:100%}
+.camera-note{position:absolute;bottom:0;left:0;right:0;padding:8px;background:#1a201dea;color:#f3d391;font-size:12px}
+.scale{padding:9px 13px;color:var(--muted);display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:12px}
+.scale i{height:8px;flex:1;border-radius:6px;background:linear-gradient(90deg,#fad771,#f9755b,#894ab4,#2c397b,#101b38)}
+.info{color:var(--muted);margin:12px 0;line-height:1.55} .error{color:#f6a38b}
+.gallery-heading{margin:22px 0 12px;font-size:20px;letter-spacing:-.02em}
+.gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:dense;gap:14px}
+.gallery-card{--accent:#a0e6b3;display:grid;align-content:start;grid-template-rows:auto 1fr auto;min-width:0;padding:0;text-align:left;border-radius:12px;overflow:hidden;background:#1a211d;border-color:#38483d}
+.gallery-card:hover{border-color:var(--accent);background:#222d25}
+.gallery-card.cameras{--accent:#f2c486}.gallery-card.spatial{--accent:#96dacc}.gallery-card.gnss{--accent:#a7c6fb}
+.gallery-card.feature{grid-column:span 2}.gallery-card.waveform{grid-column:1/-1}
+.gallery[data-mode=glasses] .gallery-card.attitude{grid-column:span 2}.gallery[data-mode=glasses] .gallery-card.waveform{grid-column:span 2}
+.gallery-label,.gallery-caption{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 13px}
+.gallery-label strong{font-size:14px}.gallery-arrow{color:var(--muted);font-size:16px;transition:transform .16s}
+.gallery-card:hover .gallery-arrow{color:var(--accent);transform:translateX(2px)}
+.gallery-caption{min-height:38px;justify-content:flex-start;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.gallery-caption::before{content:'';flex:0 0 6px;width:6px;height:6px;border:1px solid #748278;border-radius:50%}
+.gallery-caption[data-live=true]::before{border-color:var(--accent);background:var(--accent)}
+.gallery-visual{display:grid;position:relative;min-width:0;height:clamp(142px,14vw,191px);overflow:hidden;border-block:1px solid #303d34;background:#141c17}
+.gallery-card.primary .gallery-visual{height:clamp(180px,18vw,255px)}
+.gallery-card.waveform .gallery-visual{height:158px}
+.gallery-visual canvas{display:block;width:100%;height:100%;min-height:0;min-width:0}
+.gallery-media{background:#101612}
+.gallery-media canvas{object-fit:contain}.gallery-media .preview-rgb{object-fit:cover}
+.gallery-media:has(canvas[data-frame]):after{content:none}
+.gallery-media::after{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#a0e6b308 0 1px,transparent 1px 10px)}
+.gallery-depth-scale{position:absolute;bottom:9px;left:10px;right:10px;display:flex;align-items:center;gap:7px;color:#eee0c8;font:10px ui-monospace,monospace;text-shadow:0 1px 3px #000}
+.gallery-depth-scale i{flex:1;height:4px;border-radius:9px;background:linear-gradient(90deg,#fad771,#f9755b,#894ab4,#2c397b,#101b38)}
+.gallery-attitudes{display:flex;align-items:stretch;gap:0;background:#141c17}
+.gallery-device{display:grid;grid-template-rows:minmax(0,1fr) auto;flex:1;min-width:0;text-align:center}
+.gallery-device+.gallery-device{border-left:1px solid #303d34}
+.gallery-device small{padding:0 4px 8px;color:#ecd59e;font-size:11px;font-variant-numeric:tabular-nums}
+.gallery-hands{background-image:radial-gradient(#7b928233 1px,transparent 1px);background-size:15px 15px}
+.gallery-hands:not([data-tracking=true])::after{content:'';position:absolute;width:55px;height:55px;left:50%;top:50%;transform:translate(-50%,-50%);border:1px dashed #567063;border-radius:16px;pointer-events:none}
+.gallery-input-action{position:absolute;right:10px;bottom:9px;color:#e8cb90;font-size:11px;max-width:36%;text-align:right}
+@media(max-width:1050px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery[data-mode=glasses] .gallery-card.attitude,.gallery[data-mode=glasses] .gallery-card.waveform{grid-column:span 1}.gallery-visual{height:173px}}
+@media(max-width:520px){.gallery{grid-template-columns:minmax(0,1fr)}.gallery-card.feature,.gallery[data-mode=glasses] .gallery-card.attitude,.gallery[data-mode=glasses] .gallery-card.waveform{grid-column:1/-1}.gallery-card.primary .gallery-visual{height:190px}}
+@media(max-width:820px){.instrument-grid,.input-grid{grid-template-columns:1fr}}
+@media(max-width:720px){.workarea,.camera-grid{grid-template-columns:1fr}.sensor-table{max-height:240px}.panel-head{padding:9px 12px}main{padding:12px}.tabs{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>AURA Sensor Lab</h1><p id="connection" class="muted" role="status">接続を確認中</p></div>
+  <div class="actions"><div id="battery" class="battery" hidden><span class="battery-track" aria-hidden="true"><i id="battery-fill"></i></span><span id="battery-label"></span></div><span id="events" class="muted"></span><button id="record" aria-pressed="false" disabled>JSONL記録を開始</button></div>
+</header>
+<p id="record-info" role="status" hidden></p>
+<div class="tabs" role="tablist" aria-label="表示">
+  <button id="home-tab" role="tab" aria-selected="true" aria-controls="home-panel">ホーム</button>
+  <button id="sensors-tab" role="tab" aria-selected="false" aria-controls="sensors-panel">センサー</button>
+  <button id="pose-tab" role="tab" aria-selected="false" aria-controls="pose-panel">姿勢・方位</button>
+  <button id="head-tab" role="tab" aria-selected="false" aria-controls="head-panel" hidden>グラスの6DoF</button>
+  <button id="gps-tab" role="tab" aria-selected="false" aria-controls="gps-panel" hidden>GPS</button>
+  <button id="input-tab" role="tab" aria-selected="false" aria-controls="input-panel" hidden>Puck入力</button>
+  <button id="hands-tab" role="tab" aria-selected="false" aria-controls="hands-panel" hidden>手のトラッキング</button>
+  <button id="cameras-tab" role="tab" aria-selected="false" aria-controls="cameras-panel" hidden>RGB・深度</button>
+</div>
+<div id="home-panel" role="tabpanel" aria-labelledby="home-tab">
+  <h2 class="gallery-heading">ライブギャラリー</h2>
+  <div class="gallery" id="gallery">
+    <button class="gallery-card cameras primary feature" data-open="cameras" aria-labelledby="gallery-rgb-label" aria-describedby="gallery-rgb-status" hidden>
+      <span class="gallery-label"><strong id="gallery-rgb-label">前方RGB</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual gallery-media"><canvas id="gallery-rgb" class="preview-rgb" width="800" height="450" aria-hidden="true"></canvas></span>
+      <span class="gallery-caption" id="gallery-rgb-status">フレームを待っています</span>
+    </button>
+    <button class="gallery-card cameras primary" data-open="cameras" aria-labelledby="gallery-depth-label" aria-describedby="gallery-depth-status" hidden>
+      <span class="gallery-label"><strong id="gallery-depth-label">深度</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual gallery-media"><canvas id="gallery-depth" width="160" height="160" aria-hidden="true"></canvas><span class="gallery-depth-scale" aria-hidden="true">0.25 m<i></i>6 m</span></span>
+      <span class="gallery-caption" id="gallery-depth-status">フレームを待っています</span>
+    </button>
+    <button class="gallery-card spatial primary" data-open="head" aria-labelledby="gallery-head-label" aria-describedby="gallery-head-status" hidden>
+      <span class="gallery-label"><strong id="gallery-head-label">グラスの6DoF</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual"><canvas id="gallery-head" aria-hidden="true"></canvas></span>
+      <span class="gallery-caption" id="gallery-head-status">位置の追跡を待っています</span>
+    </button>
+    <button class="gallery-card attitude" data-open="pose" aria-labelledby="gallery-pose-label" aria-describedby="gallery-pose-status">
+      <span class="gallery-label"><strong id="gallery-pose-label">姿勢・方位</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual gallery-attitudes">
+        <span class="gallery-device"><canvas id="gallery-glasses" aria-hidden="true"></canvas><small id="gallery-glasses-heading">グラス</small></span>
+        <span class="gallery-device" id="gallery-puck-device" hidden><canvas id="gallery-puck" aria-hidden="true"></canvas><small id="gallery-puck-heading">Puck</small></span>
+      </span>
+      <span class="gallery-caption" id="gallery-pose-status">姿勢データを待っています</span>
+    </button>
+    <button class="gallery-card spatial" data-open="hands" aria-labelledby="gallery-hands-label" aria-describedby="gallery-hands-status" hidden>
+      <span class="gallery-label"><strong id="gallery-hands-label">手のトラッキング</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual gallery-hands" id="gallery-hands-visual"><canvas id="gallery-hands" aria-hidden="true"></canvas></span>
+      <span class="gallery-caption" id="gallery-hands-status">手を探しています</span>
+    </button>
+    <button class="gallery-card gnss" data-open="gps" aria-labelledby="gallery-gps-label" aria-describedby="gallery-gps-status" hidden>
+      <span class="gallery-label"><strong id="gallery-gps-label">GNSS衛星</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual"><canvas id="gallery-gps" aria-hidden="true"></canvas></span>
+      <span class="gallery-caption" id="gallery-gps-status">衛星データを待っています</span>
+    </button>
+    <button class="gallery-card" data-open="input" aria-labelledby="gallery-input-label" aria-describedby="gallery-input-status" hidden>
+      <span class="gallery-label"><strong id="gallery-input-label">Puck入力</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual"><canvas id="gallery-input" aria-hidden="true"></canvas><small class="gallery-input-action" id="gallery-input-action" hidden></small></span>
+      <span class="gallery-caption" id="gallery-input-status">タッチパッドを待っています</span>
+    </button>
+    <button class="gallery-card waveform" data-open="sensors" aria-labelledby="gallery-sensors-label" aria-describedby="gallery-sensors-status">
+      <span class="gallery-label"><strong id="gallery-sensors-label">センサー波形</strong><span class="gallery-arrow" aria-hidden="true">→</span></span>
+      <span class="gallery-visual"><canvas id="gallery-sensors" aria-hidden="true"></canvas></span>
+      <span class="gallery-caption" id="gallery-sensors-status">サンプルを待っています</span>
+    </button>
+  </div>
+</div>
+<div id="sensors-panel" class="workarea" role="tabpanel" aria-labelledby="sensors-tab" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>チャンネル</h2><select id="source" aria-label="取得元"><option value="all">すべて</option><option value="glasses">グラス</option><option value="puck">Puck</option></select></div>
+    <input id="sensor-search" class="search" type="search" placeholder="名前・用途で絞り込む" aria-label="センサーを検索">
+    <div id="sensors" class="sensor-table"><p class="info">データを待っています</p></div>
+  </section>
+  <section class="panel">
+    <div class="pane">
+      <h2 id="selected-name">センサーを選択</h2>
+      <p id="selected-source" class="muted"></p>
+      <p id="meaning"></p>
+      <div id="metrics" class="metrics"></div>
+      <div id="axes" aria-label="グラフに表示する成分"></div>
+      <canvas id="plot" aria-label="選択したセンサーの時系列"></canvas>
+    </div>
+    <div class="pane">
+      <div class="data-work"><h3>最新の生データ</h3><button id="copy" disabled>JSONLをコピー</button></div>
+      <pre id="raw">—</pre>
+    </div>
+  </section>
+</div>
+<div id="pose-panel" class="instrument-grid" role="tabpanel" aria-labelledby="pose-tab" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>グラス</h2><small id="glasses-pose-state"></small></div>
+    <div class="pane">
+      <div class="model-panes"><canvas id="glasses-model" class="model" aria-label="グラスの3D姿勢"></canvas><div><div id="glasses-compass" class="compass" aria-label="デバイスから見た磁北"><span class="front">前</span><span class="right">右</span><span class="back">後</span><span class="left">左</span><i class="needle" hidden></i></div><p id="glasses-heading" class="compass-meta">磁北の値を待っています</p></div></div>
+      <div id="glasses-pose-values" class="data-grid"></div><p class="state-note">矢印はグラスの正面。方位はグラスの磁気を使った校正前の推定値です。</p>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Puck</h2><small id="puck-pose-state"></small></div>
+    <div class="pane">
+      <div class="model-panes"><canvas id="puck-model" class="model" aria-label="Puckの3D姿勢"></canvas><div><div id="puck-compass" class="compass" aria-label="デバイスから見た磁北"><span class="front">前</span><span class="right">右</span><span class="back">後</span><span class="left">左</span><i class="needle" hidden></i></div><p id="puck-heading" class="compass-meta">磁北の値を待っています</p></div></div>
+      <div id="puck-pose-values" class="data-grid"></div><p class="state-note">Android座標の+Yを正面として表示。コンパスの上がデバイスの前方です。</p>
+    </div>
+  </section>
+</div>
+<div id="head-panel" role="tabpanel" aria-labelledby="head-tab" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>グラスの移動と回転</h2><div class="xr-controls"><small id="head-state" role="status">追跡を待っています</small><button id="head-focus" hidden>Puckでビューアを前面に戻す</button><label>視点 <input id="head-angle" type="range" min="-180" max="180" value="-52" aria-label="6DoFを見る角度"></label><button id="head-origin" disabled>現在位置を原点にする</button></div></div>
+    <div class="pane"><canvas id="head-view" class="hand-view" aria-label="グラスの3D姿勢と移動軌跡"></canvas><div id="head-values" class="data-grid"></div><p class="state-note">軌跡は表示中の直近30秒。軸はAndroid XRのローカル座標で、原点を変えてもJSONLには元の座標を記録します。</p></div>
+  </section>
+</div>
+<div id="gps-panel" class="instrument-grid" role="tabpanel" aria-labelledby="gps-tab" hidden>
+  <section class="panel"><div class="panel-head"><h2>PuckのGPS位置</h2><small id="gps-state">測位を待っています</small></div><div class="pane"><div id="gps-values" class="data-grid"></div><p id="gps-time" class="state-note"></p></div></section>
+  <section class="panel"><div class="panel-head"><h2>GNSS衛星</h2><small id="gps-count">受信状況を待っています</small></div><div class="pane table-scroll"><table><thead><tr><th>衛星</th><th>信号 dB-Hz</th><th>仰角</th><th>測位使用</th></tr></thead><tbody id="gps-satellites"></tbody></table></div></section>
+</div>
+<div id="input-panel" class="input-grid" role="tabpanel" aria-labelledby="input-tab" hidden>
+  <section class="panel"><div class="panel-head"><h2>タッチパッド</h2><small id="touch-state"></small></div><div class="pane"><canvas id="touchpad" aria-label="Puckタッチパッドの生座標"></canvas><div id="touch-values" class="values"></div><p id="touch-range" class="state-note"></p></div></section>
+  <section class="panel"><div class="panel-head"><h2>本体ボタン</h2><small>押下と解放</small></div><div class="pane"><div id="physical-keys" class="keys"></div><div class="table-scroll"><table><thead><tr><th>時刻</th><th>ボタン</th><th>状態</th></tr></thead><tbody id="key-events"></tbody></table></div></div></section>
+</div>
+<div id="hands-panel" role="tabpanel" aria-labelledby="hands-tab" hidden>
+  <section class="panel">
+    <div class="panel-head"><h2>左右の手の3D骨格</h2><div class="xr-controls"><small id="hands-state" role="status"></small><button id="hands-focus" hidden>Puckでビューアを前面に戻す</button><label>視点 <input id="hand-angle" type="range" min="-180" max="180" value="12" aria-label="手を見る角度"></label></div></div>
+    <div class="pane"><canvas id="hands-view" class="hand-view" aria-label="左右の手と指の三次元骨格"></canvas><div id="hands-count" class="data-grid"></div><p class="state-note">各点は関節、線は関節間のつながりです。取得した関節位置はAndroid XRのローカル座標で記録します。</p></div>
+  </section>
+</div>
+<div id="cameras-panel" role="tabpanel" aria-labelledby="cameras-tab" hidden>
+  <div class="camera-grid">
+    <section class="panel">
+      <div class="camera-head"><h2>前方RGB</h2><small id="rgb-meta"></small></div>
+      <div class="camera-box"><canvas id="rgb" width="1920" height="1080"></canvas><p class="camera-note" id="rgb-note">映像を待っています</p></div>
+    </section>
+    <section class="panel">
+      <div class="camera-head"><h2>深度画像</h2><small id="depth-meta"></small><button id="restart">深度を再接続</button></div>
+      <div class="camera-box square"><canvas id="depth" width="160" height="160"></canvas><p class="camera-note" id="depth-note">深度を待っています</p></div>
+      <div class="scale"><span>近い 0.25 m</span><i aria-hidden="true"></i><span>6 m 遠い</span></div>
+    </section>
+  </div>
+</div>
+</main>
+<script src="/attitude.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const [key, initialView] = location.hash.slice(1).split('/');
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const colors = ['#a0e6b3','#f1bc79','#aabcf7','#e98c9e','#cfb0f4','#7bcadb','#e3df8a'];
+let channels = [], shown = new Map(), selected = '', enabled = new Set(), fields = [], unit = [], series = [];
+let latest = null, recording = false, view = 'home', cameraTasks = null, cameraTaskView = null;
+const views = ['home','sensors','pose','head','gps','input','hands','cameras'];
+const galleryCards = [...document.querySelectorAll('[data-open]')];
+let initialTabPending = views.includes(initialView);
+const models = ['glasses','puck'].map(name => [name,AuraModels.viewModel($(name+'-model'),name)]);
+const compassAngles = new Map();
+const endpoint = (path, opts = {}) => fetch(path, {cache:'no-store', ...opts, headers:{'X-Viewer-Key':key, ...opts.headers}});
+const sourceName = source => source === 'glasses' ? 'グラス' : source === 'puck' ? 'Puck' : source || '';
+const number = value => Number.isFinite(value) ? (Math.abs(value) >= 1000 ? value.toPrecision(6) : Number(value.toFixed(5)).toString()) : '—';
+
+function updateChannels() {
+  const source = $('source').value;
+  const search = $('sensor-search').value.trim().toLowerCase();
+  const visible = channels.filter(c => (source === 'all' || c.source === source) &&
+    [c.label,c.name,c.meaning,c.type].some(value=>value?.toLowerCase().includes(search)));
+  const list = $('sensors');
+  const ids = visible.map(c => c.sensor);
+  if (ids.length !== shown.size || ids.some(id => !shown.has(id))) {
+    list.replaceChildren();
+    shown = new Map();
+    for (const channel of visible) {
+      const button = document.createElement('button');
+      button.className = 'sensor';
+      const label = document.createElement('span');
+      label.textContent = channel.label || channel.name;
+      button.title = channel.name;
+      const count = document.createElement('small');
+      button.append(label, count);
+      button.onclick = () => selectChannel(channel.sensor);
+      list.append(button);
+      shown.set(channel.sensor, {button, count});
+    }
+    if (!visible.length) list.textContent = search ? '一致するチャンネルがありません' : 'この取得元のデータを待っています';
+  }
+  if (selected && !shown.has(selected)) selectChannel('');
+  if (!selected && visible.length) {
+    const first = visible.find(c => c.count && /main accelerometer|main imu|accelerometer/i.test(c.name))
+      || visible.find(c => c.count) || visible[0];
+    selectChannel(first.sensor);
+  }
+  for (const channel of visible) {
+    const row = shown.get(channel.sensor);
+    if (row) {
+      row.count.textContent = channel.hz ? channel.hz + ' Hz' : channel.registered === false ? '未購読' : channel.count ? 'イベント' : '—';
+      row.button.setAttribute('aria-pressed', String(channel.sensor === selected));
+    }
+  }
+}
+
+function selectChannel(id) {
+  selected = id;
+  enabled = new Set();
+  fields = [];
+  series = [];
+  latest = null;
+  $('raw').textContent = '—';
+  $('copy').disabled = true;
+  for (const [name, row] of shown) row.button.setAttribute('aria-pressed', String(name === id));
+  updateDetail();
+  draw();
+}
+
+function updateDetail() {
+  const channel = channels.find(c => c.sensor === selected);
+  $('selected-name').textContent = channel?.label || channel?.name || 'センサーを選択';
+  $('selected-source').textContent = channel ? [sourceName(channel.source),channel.name,channel.type || channel.transport, channel.hz ? channel.hz + ' Hz' : ''].filter(Boolean).join(' · ') : '';
+  $('meaning').textContent = channel?.meaning || '';
+  const values = channel?.values || [];
+  const labels = Array.from({length:values.length}, (_,i) => channel?.fields?.[i] || 'v' + i);
+  unit = channel?.units || [];
+  if (labels.join('|') !== fields.join('|')) {
+    fields = labels;
+    enabled = new Set(fields.map((_, i) => i).filter(i => i < 3));
+    const controls = fields.map((field,i) => {
+      const label = document.createElement('label');
+      label.style.color = colors[i % colors.length];
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = enabled.has(i);
+      check.onchange = () => { if(check.checked) enabled.add(i); else enabled.delete(i); draw(); };
+      label.append(check, ' ' + field);
+      return label;
+    });
+    $('axes').replaceChildren(...controls);
+  }
+  const cells = values.map((value,i) => {
+    const cell = document.createElement('div');
+    cell.className = 'metric';
+    const name = document.createElement('small');
+    name.textContent = labels[i] + (unit[i] ? ' · ' + unit[i] : '');
+    const output = document.createElement('strong');
+    output.textContent = number(value);
+    cell.append(name, output);
+    return cell;
+  });
+  $('metrics').replaceChildren(...cells);
+}
+
+function draw() {
+  drawPlot($('plot'),series,enabled,unit);
+}
+
+function drawPlot(canvas,series,enabled,unit) {
+  if (!canvas.clientWidth) return;
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * scale; canvas.height = h * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.font = '11px system-ui';
+  if (series.length < 2 || !enabled.size) {
+    ctx.fillStyle = '#a9b8ad';
+    ctx.fillText('表示するサンプルを待っています', 14, 23);
+    return;
+  }
+  const groups = new Map();
+  for (const i of enabled) {
+    const label = unit[i] || '';
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(i);
+  }
+  const left = 53, right = w - 11, from = series[0][0], to = series.at(-1)[0];
+  const band = (h - 20) / groups.size;
+  let section = 0;
+  for (const [label, indices] of groups) {
+    const finite = series.flatMap(([,values]) => indices.map(i => values[i])).filter(Number.isFinite);
+    if (!finite.length) continue;
+    const min = Math.min(...finite), max = Math.max(...finite);
+    const pad = (max - min) * .08 || Math.max(.001, Math.abs(min) * .015);
+    const top = section++ * band + 11, bottom = top + band - 15;
+    const range = max - min + 2 * pad;
+    ctx.strokeStyle = '#344039'; ctx.fillStyle = '#9aab9e';
+    for (let y = 0; y < 4; y++) {
+      const at = top + (bottom - top) * y / 3;
+      ctx.beginPath(); ctx.moveTo(left, at); ctx.lineTo(right, at); ctx.stroke();
+      ctx.fillText(number(max + pad - range * y / 3).slice(0, 8), 4, at + 3);
+    }
+    if (label) ctx.fillText(label, right - 40, top + 12);
+    for (const i of indices) {
+      ctx.strokeStyle = colors[i % colors.length]; ctx.lineWidth = 1.5; ctx.beginPath();
+      let connected = false;
+      for (const [time, values] of series) {
+        const value = values[i];
+        if (!Number.isFinite(value)) { connected = false; continue; }
+        const x = left + (right - left) * (time - from) / (to - from || 1);
+        const y = bottom - (bottom - top) * (value - min + pad) / range;
+        if (connected) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+        connected = true;
+      }
+      ctx.stroke(); ctx.lineWidth = 1;
+    }
+  }
+  ctx.fillStyle = '#9aab9e';
+  ctx.fillText('−' + (to - from).toFixed(1) + ' s', left, h - 4);
+  ctx.fillText('現在', right - 25, h - 4);
+}
+
+async function refresh() {
+  for (;;) {
+    try {
+      const response = await endpoint('/api/status');
+      if (response.status === 403) {
+        $('connection').textContent = '起動時に表示されたURLで開き直してください';
+        return;
+      }
+      if (!response.ok) throw Error(response.status);
+      const status = await response.json();
+      const title = status.mode === 'puck' ? 'Puck接続' : 'グラス直挿し';
+      const waiting = status.sample_age_s === null || status.sample_age_s >= 3;
+      $('connection').textContent = title + ' · ' + status.detail + (waiting ? ' · センサーを待っています' : '');
+      $('events').textContent = status.events.toLocaleString() + ' イベント';
+      const capabilities={cameras:status.cameras,gps:status.gps,input:status.inputs,hands:status.hands,head:status.head};
+      for(const [name,available] of Object.entries(capabilities))$(name+'-tab').hidden=!available;
+      for(const card of galleryCards){
+        const name=card.dataset.open;
+        card.hidden=Object.hasOwn(capabilities,name)&&!capabilities[name];
+      }
+      $('gallery').dataset.mode=status.mode;
+      $('gallery-puck-device').hidden=status.mode!=='puck';
+      if(initialTabPending){
+        initialTabPending=false;
+        if(!$(initialView+'-tab').hidden)tab(initialView);
+      }
+      syncCameraPreviews();
+      showBattery(status.battery);
+      recording = status.recording;
+      $('record').disabled = false;
+      $('record').textContent = recording ? 'JSONL記録を停止' : 'JSONL記録を開始';
+      $('record').setAttribute('aria-pressed', String(recording));
+      const info = $('record-info');
+      info.hidden = !status.path && !status.error;
+      info.classList.toggle('error', Boolean(status.error));
+      info.textContent = status.error || (status.path ? (recording ? '記録中 · ' : '保存済み · ') + status.path : '');
+      channels = status.sensors;
+      if (view === 'home' && !document.hidden) await showGalleryWaveform();
+      if (view === 'sensors') {
+        updateChannels(); updateDetail();
+        if (selected) {
+          const id = selected;
+          const query = '?sensor=' + encodeURIComponent(id);
+          const results = await Promise.all([endpoint('/api/series' + query), endpoint('/api/latest' + query)]);
+          if (id === selected && results.every(item => item.ok)) {
+            series = await results[0].json();
+            latest = await results[1].json();
+            $('raw').textContent = latest ? JSON.stringify(latest, null, 2) : '—';
+            $('copy').disabled = !latest;
+            draw();
+          }
+        }
+      }
+    } catch (_) { $('connection').textContent = 'ローカルロガーへの接続が途切れました'; }
+    await wait(450);
+  }
+}
+
+async function cameraFeed(name, signal, canvas, interval) {
+  let sequence = '0', bridge = '';
+  const ctx = canvas.getContext('2d');
+  while (!signal.aborted) {
+    try {
+      const data = await endpoint('/api/camera/' + name + '?after=' + sequence + '&bridge=' + bridge, {signal});
+      bridge = data.headers.get('X-Bridge') || '';
+      if (data.status === 204) {
+        if(interval)await wait(interval);
+        continue;
+      }
+      if (!data.ok) throw Error(data.status);
+      sequence = data.headers.get('X-Frame-Sequence') || '0';
+      const image = await createImageBitmap(await data.blob());
+      if(!signal.aborted) {
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        canvas.dataset.frame='';
+      }
+      image.close();
+      if(interval)await wait(interval);
+    } catch (_) { if (!signal.aborted) await wait(700); }
+  }
+}
+
+async function cameraStatus(signal,compact) {
+  while (!signal.aborted) {
+    try {
+      const response = await endpoint('/api/camera/status', {signal});
+      if (!response.ok) throw Error(response.status);
+      const status = await response.json();
+      if(signal.aborted)return;
+      for (const name of ['rgb', 'depth']) {
+        const stream = status[name];
+        const recent = stream.ageMs >= 0 && stream.ageMs < 2000;
+        const live = recent && stream.fps > 0;
+        const resolution = stream.width + ' × ' + stream.height;
+        const noteText = name === 'depth' && stream.ageMs >= 2000 && stream.inputAgeMs >= 0 && stream.inputAgeMs < 2000
+          ? '同じ深度データを受信中 · ' + Math.floor(stream.ageMs / 1000) + ' 秒'
+          : stream.state === 'paused' ? 'Puckでビューアを表示してください' : 'フレームを待っています';
+        if(compact){
+          const ready=recent && $('gallery-'+name).hasAttribute('data-frame');
+          galleryCaption(name,ready?resolution+' · ライブ':noteText,ready);
+        }else{
+          const note=$(name+'-note');
+          $(name+'-meta').textContent=resolution+(live?' · '+stream.fps.toFixed(1)+' fps':'');
+          note.hidden=live;
+          note.textContent=noteText;
+        }
+      }
+    } catch (_) {
+      if (!signal.aborted) for (const name of ['rgb', 'depth']) {
+        if(compact)galleryCaption(name,'Puckへの接続を確認中');
+        else{
+          $(name+'-note').hidden=false;
+          $(name+'-note').textContent='Puckへの接続を確認中';
+        }
+      }
+    }
+    await wait(600);
+  }
+}
+
+function syncCameraPreviews(){
+  const target=!document.hidden&&!$('cameras-tab').hidden&&['home','cameras'].includes(view)?view:null;
+  if(cameraTaskView===target)return;
+  if(cameraTasks)cameraTasks.abort();
+  cameraTasks=null;
+  cameraTaskView=target;
+  if(!target)return;
+  const compact=target==='home';
+  cameraTasks=new AbortController();
+  const {signal}=cameraTasks;
+  for(const name of ['rgb','depth'])cameraFeed(name,signal,$((compact?'gallery-':'')+name),compact?220:0);
+  cameraStatus(signal,compact);
+}
+
+function cells(container, entries) {
+  container.replaceChildren(...entries.map(([label,value])=>{
+    const cell=document.createElement('div');cell.className='metric';
+    const title=document.createElement('small');title.textContent=label;
+    const output=document.createElement('strong');output.textContent=value;
+    cell.append(title,output);return cell;
+  }));
+}
+
+function showBattery(battery) {
+  $('battery').hidden = !Number.isFinite(battery?.percent);
+  if ($('battery').hidden) return;
+  const power = {2:'充電中',3:'放電中',4:'充電停止',5:'満充電'}[battery.status] || '';
+  $('battery-fill').style.width = Math.min(100,Math.max(0,battery.percent))+'%';
+  $('battery-label').textContent = 'Puck '+Math.round(battery.percent)+'%' + (power ? ' · '+power : '');
+  $('battery').title = [power, Number.isFinite(battery.temperature_c) ? number(battery.temperature_c)+' °C' : '',
+    Number.isFinite(battery.voltage_mv) ? battery.voltage_mv+' mV' : ''].filter(Boolean).join(' · ');
+}
+
+function receivedAgo(event) {
+  return event ? Math.max(0,Date.now() - Number(event.host_unix_ns)/1e6) : Infinity;
+}
+
+function formatDegrees(value) { return Number.isFinite(value) ? value.toFixed(1)+'°' : '—'; }
+
+function showPose(data) {
+  const gps=data.gps.fix;
+  const localDeclination = gps && !gps.cached && receivedAgo(gps)<300000 && Number.isFinite(gps.declination_deg) ? gps.declination_deg : null;
+  for (const [name,model] of models) {
+    const pose=data.pose[name];
+    model.set(pose);
+    const live=pose?.age_s<2.5;
+    $(name+'-pose-state').textContent=live?'姿勢を更新中':'データを待っています';
+    const heading=live ? pose.magnetic_heading_deg : null;
+    const compass=$(name+'-compass'), needle=compass.querySelector('.needle');
+    needle.hidden=!Number.isFinite(heading);
+    if (!needle.hidden) {
+      const target=-heading, last=compassAngles.get(name) ?? target;
+      const angle=last+(((target-last+180)%360+360)%360-180);
+      compassAngles.set(name,angle);
+      compass.style.setProperty('--north',angle+'deg');
+    } else compassAngles.delete(name);
+    $(name+'-heading').textContent=Number.isFinite(heading)
+      ? '磁北 '+formatDegrees(heading)+' · '+['北','北東','東','南東','南','南西','西','北西'][Math.round(heading/45)%8]
+      : live ? '磁北の値を待っています' : '—';
+    const entries=[['ピッチ',formatDegrees(live ? pose.pitch_deg : null)],['ロール',formatDegrees(live ? pose.roll_deg : null)]];
+    if(live&&!Number.isFinite(heading))entries.push(['相対ヨー',formatDegrees(pose.yaw_deg)]);
+    if(Number.isFinite(heading)&&localDeclination!==null)entries.push(['真北基準の方位',formatDegrees((heading+localDeclination+360)%360)]);
+    cells($(name+'-pose-values'),entries);
+  }
+}
+
+const gpsStates={permission_required:'位置情報の許可が必要です',disabled:'Puckの位置情報がオフです',
+  paused:'Puckでビューアを表示してください',unavailable:'GPSを利用できません',searching:'衛星を探索中'};
+const constellations={0:'不明',1:'GPS',2:'SBAS',3:'GLONASS',4:'QZSS',5:'BeiDou',6:'Galileo',7:'NavIC'};
+function liveGpsFix(gps){
+  const fix=gps.fix;
+  return fix&&!fix.cached&&receivedAgo(fix)<8000&&!['paused','disabled','permission_required'].includes(gps.status?.state);
+}
+
+function showGps(gps) {
+  const fix=gps.fix, live=liveGpsFix(gps);
+  $('gps-state').textContent=live?'測位中':gpsStates[gps.status?.state]||'測位を待っています';
+  const precise = (value,digits,suffix='') => Number.isFinite(value) ? value.toFixed(digits)+suffix : '—';
+  cells($('gps-values'),[
+    ['緯度',precise(fix?.latitude_deg,6,'°')],['経度',precise(fix?.longitude_deg,6,'°')],
+    ['水平精度',precise(fix?.horizontal_accuracy_m,1,' m')],['楕円体高',precise(fix?.altitude_wgs84_m,1,' m')],
+    ['移動速度',precise(fix?.speed_m_s,2,' m/s')],['移動方位',precise(fix?.course_true_deg,1,'°')],
+    ['磁気偏角',precise(fix?.declination_deg,1,'°')],
+  ]);
+  $('gps-time').textContent=fix ? (live?'測位時刻 ':'最後の測位 ') + new Date(fix.fix_unix_ms).toLocaleString() : 'GPSで測位すると座標と精度が表示されます。';
+  const sat=gps.satellites;
+  $('gps-count').textContent=sat&&receivedAgo(sat)<10000 ? sat.visible+'機を受信 · '+sat.used+'機を測位に使用' : '衛星データを待っています';
+  $('gps-satellites').replaceChildren(...(sat?.satellites||[]).slice().sort((a,b)=>b.cn0_db_hz-a.cn0_db_hz).map(row=>{
+    const tr=document.createElement('tr');
+    for(const value of [(constellations[row.constellation_id]||'不明')+' '+row.svid,precise(row.cn0_db_hz,1),formatDegrees(row.elevation_deg),row.used_in_fix?'使用':'—']){
+      const td=document.createElement('td');td.textContent=value;tr.append(td);
+    }
+    return tr;
+  }));
+}
+
+const buttonNames={KEY_POWER:'電源',KEY_VOLUMEUP:'音量＋',KEY_VOLUMEDOWN:'音量−',KEY_BACK:'戻る',KEY_OK:'決定',KEY_MENU:'メニュー'};
+const buttonName=code=>buttonNames[code]||code;
+
+function previewContext(canvas){
+  const density=Math.min(devicePixelRatio||1,2);
+  const width=canvas.clientWidth,height=canvas.clientHeight;
+  if(canvas.width!==Math.round(width*density)||canvas.height!==Math.round(height*density)){
+    canvas.width=Math.round(width*density);canvas.height=Math.round(height*density);
+  }
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(density,0,0,density,0,0);
+  ctx.clearRect(0,0,width,height);
+  return {ctx,width,height};
+}
+
+function drawTouchpad(canvas,axes,points) {
+  const {ctx,width,height}=previewContext(canvas);
+  if(axes?.x&&axes?.y){
+    const [xmin,xmax]=axes.x,[ymin,ymax]=axes.y;
+    const aspect=(xmax-xmin)/(ymax-ymin||1);
+    const spanY=Math.min(height-24,(width-24)/aspect), spanX=spanY*aspect;
+    const left=(width-spanX)/2, top=(height-spanY)/2;
+    ctx.strokeStyle='#526357';ctx.strokeRect(left,top,spanX,spanY);
+    ctx.strokeStyle='#303e34';
+    for(let i=1;i<4;i++){
+      ctx.beginPath();ctx.moveTo(left+spanX*i/4,top);ctx.lineTo(left+spanX*i/4,top+spanY);
+      ctx.moveTo(left,top+spanY*i/4);ctx.lineTo(left+spanX,top+spanY*i/4);ctx.stroke();
+    }
+    for(const [i,p] of points.entries()){
+      const x=left+(p.x-xmin)*spanX/(xmax-xmin||1),y=top+(p.y-ymin)*spanY/(ymax-ymin||1);
+      ctx.beginPath();ctx.arc(x,y,7,0,2*Math.PI);ctx.fillStyle=colors[i%colors.length];ctx.fill();
+      ctx.font='11px system-ui';ctx.fillText(String(p.slot),x+10,y+4);
+    }
+  }
+}
+
+function showInputs(inputs) {
+  const devices=inputs.inventory?.devices||[], axes=devices.find(device=>device.device==='IQS9150')?.axes;
+  const points=inputs.active ? inputs.touch?.contacts||[] : [];
+  $('touch-state').textContent=inputs.active ? points.length+'点 · 監視中' : 'Puckのロック解除を待っています';
+  drawTouchpad($('touchpad'),axes,points);
+  $('touch-range').textContent=axes?.x&&axes?.y?'IQS9150の生座標 · X '+axes.x.join('〜')+' / Y '+axes.y.join('〜')
+    :'タッチパッドの情報を待っています。';
+  $('touch-values').textContent=points.length ? points.map(p=>'#'+p.slot+'  X '+p.x+'  Y '+p.y+(p.pressure===undefined?'':'  圧 '+p.pressure)).join(' / ') : '接触なし';
+  const seen=new Set(devices.flatMap(device=>device.buttons));
+  $('physical-keys').replaceChildren(...Array.from(seen).sort().map(code=>{
+    const key=document.createElement('span');key.className='key'+(inputs.pressed.includes(code)?' pressed':'');
+    key.textContent=buttonName(code);return key;
+  }));
+  $('key-events').replaceChildren(...inputs.buttons.slice().reverse().map(event=>{
+    const tr=document.createElement('tr');
+    for(const value of [new Date(Number(event.host_unix_ns)/1e6).toLocaleTimeString(),buttonName(event.code),event.value?'押下':'解放']){
+      const td=document.createElement('td');td.textContent=value;tr.append(td);
+    }
+    return tr;
+  }));
+}
+
+let lastHands = {}, lastHead = null;
+const xrStates={permission_required:'Puckでトラッキングの許可が必要です', paused:'Puckのビューアは一時停止中',
+  background:'Puckでシステムホームや別のアプリを表示中', unavailable:'XRトラッキングを開始できません'};
+
+function liveXrFrame(stream, maxAge) {
+  return stream.status?.state==='ready' && stream.frame?.index>stream.status.index
+    && receivedAgo(stream.frame)<maxAge ? stream.frame : null;
+}
+
+function showXrState(tabName,status,text) {
+  $(tabName+'-state').textContent=xrStates[status]||text;
+  $(tabName+'-focus').hidden=!['background','paused'].includes(status);
+}
+
+for(const name of ['hands','head']){
+  $(name+'-focus').onclick=async()=>{
+    const button=$(name+'-focus');
+    button.disabled=true;
+    try{
+      const response=await endpoint('/api/xr/focus',{method:'POST'});
+      if(!response.ok)throw Error((await response.json()).error);
+      button.removeAttribute('title');
+    }catch(error){
+      button.title=error.message;
+      window.alert(error.message);
+    }finally{
+      button.disabled=false;
+    }
+  };
+}
+
+const handSides=['left','right'];
+function trackedHands(frame){
+  return Object.fromEntries(handSides.filter(name=>frame?.[name]?.state==='tracking'
+    && Object.keys(frame[name].joints).length).map(name=>[name,frame[name]]));
+}
+
+function showHands(hands) {
+  const status=hands.status?.state;
+  const frame=liveXrFrame(hands,1000);
+  lastHead=frame?.head_pose||null;
+  lastHands=trackedHands(frame);
+  const count=Object.keys(lastHands).length;
+  showXrState('hands',status,count?count+'手を追跡中':'手を探しています');
+  cells($('hands-count'),handSides.map((side,i)=>{
+    const last=hands.last_seen?.[side];
+    const when=new Date(Number(last?.host_unix_ns)/1e6).toLocaleTimeString();
+    return [['左手','右手'][i],lastHands[side]?Object.keys(lastHands[side].joints).length+'関節'
+      :last?'最終検出 '+when+'（'+last.joints+'関節）':'未検出'];
+  }));
+  AuraHands.draw($('hands-view'),lastHands,Number($('hand-angle').value),lastHead);
+}
+$('hand-angle').oninput=()=>AuraHands.draw($('hands-view'),lastHands,Number($('hand-angle').value),lastHead);
+
+let spatialOrigin=null, spatialFrame=null, spatialSession=null, spatialPath=[];
+function relativePosition(position){
+  return position.map((value,i)=>value-spatialOrigin[i]);
+}
+
+function drawSpatialPreview(canvas,angle){
+  const pose=spatialFrame?.pose;
+  const trace=spatialPath.map(point=>point?relativePosition(point.position):null);
+  AuraModels.drawSpatial(canvas,trace,pose?{...pose,position:relativePosition(pose.position)}:null,angle);
+}
+
+function renderSpatial(){
+  const pose=spatialFrame?.pose;
+  const position=pose?relativePosition(pose.position):null;
+  const fields=['X','Y','Z'].map((label,i)=>[label+' · 原点から',position?position[i].toFixed(3)+' m':'—']);
+  fields.push(['回転 [x, y, z, w]',pose?pose.rotation.map(v=>v.toFixed(3)).join(' / '):'—']);
+  cells($('head-values'),fields);
+  drawSpatialPreview($('head-view'),Number($('head-angle').value));
+}
+
+function updateSpatial(head){
+  const frame=liveXrFrame(head,1200);
+  const pose=frame?.state==='tracking'?frame.pose:null;
+  const now=Date.now();
+  if(pose){
+    if(spatialSession!==frame.session_id){
+      spatialSession=frame.session_id;
+      spatialOrigin=null;
+      spatialPath=[];
+    }
+    spatialOrigin ||= pose.position;
+    if(frame.index!==spatialFrame?.index){
+      const previous=spatialPath.at(-1);
+      if(previous&&now-previous.time>1000)spatialPath.push(null);
+      spatialPath.push({position:pose.position,time:now});
+    }
+  }else if(spatialPath.at(-1))spatialPath.push(null);
+  spatialFrame=pose?frame:null;
+  const first=spatialPath.findIndex(point=>point&&now-point.time<=30000);
+  spatialPath=first<0?[]:spatialPath.slice(first);
+}
+
+function showSpatial(head){
+  updateSpatial(head);
+  const pose=spatialFrame?.pose;
+  showXrState('head',head.status?.state,pose?'6DoF追跡中':'グラスの位置を追跡できていません');
+  $('head-origin').disabled=!pose;
+  renderSpatial();
+}
+
+$('head-angle').oninput=renderSpatial;
+$('head-origin').onclick=()=>{
+  if(!spatialFrame)return;
+  spatialOrigin=spatialFrame.pose.position;
+  spatialPath=[{position:spatialOrigin,time:Date.now()}];
+  renderSpatial();
+};
+
+function galleryCaption(name,text,live=false){
+  const caption=$('gallery-'+name+'-status');
+  if(caption.textContent!==text)caption.textContent=text;
+  caption.dataset.live=String(live);
+}
+
+let gallerySensor='';
+async function showGalleryWaveform(){
+  const usable=channels.filter(channel=>channel.count&&!channel.removed);
+  const channel=usable.find(c=>c.source==='glasses'&&(/main accelerometer/i.test(c.name)||c.sensor==='glasses/usb/imu_main'))
+    ||usable.find(c=>c.type==='android.sensor.accelerometer')||usable[0];
+  gallerySensor=channel?.sensor||'';
+  if(!channel){
+    drawPlot($('gallery-sensors'),[],new Set(),[]);
+    galleryCaption('sensors','サンプルを待っています');
+    return;
+  }
+  const response=await endpoint('/api/series?sensor='+encodeURIComponent(gallerySensor));
+  if(!response.ok||view!=='home')return;
+  const samples=await response.json();
+  if(view!=='home')return;
+  const indices=channel.sensor==='glasses/usb/imu_main'?[3,4,5]:[0,1,2];
+  drawPlot($('gallery-sensors'),samples,new Set(indices.filter(i=>i<channel.values.length)),channel.units||[]);
+  const live=channel.age_s!==null&&channel.age_s<3&&samples.length>=2;
+  galleryCaption('sensors',[sourceName(channel.source),channel.label||channel.name,live&&channel.hz?channel.hz+' Hz':''].filter(Boolean).join(' · '),live);
+}
+
+function gallerySky(gps){
+  const fresh=receivedAgo(gps.satellites)<10000;
+  const sat=fresh?gps.satellites:null;
+  const {ctx,width,height}=previewContext($('gallery-gps'));
+  const [x,y]=[width/2,height/2], radius=Math.max(0,Math.min(x,y)-21);
+  ctx.strokeStyle='#45594e';ctx.fillStyle='#a3b7ad';ctx.font='11px system-ui';
+  for(const fraction of [1,2/3,1/3]){
+    ctx.beginPath();ctx.arc(x,y,radius*fraction,0,Math.PI*2);ctx.stroke();
+  }
+  ctx.beginPath();ctx.moveTo(x-radius,y);ctx.lineTo(x+radius,y);
+  ctx.moveTo(x,y-radius);ctx.lineTo(x,y+radius);ctx.stroke();
+  ctx.textAlign='center';
+  ctx.fillText('N',x,y-radius-5);ctx.fillText('S',x,y+radius+13);
+  ctx.fillText('E',x+radius+10,y+4);ctx.fillText('W',x-radius-11,y+4);
+  for(const satellite of sat?.satellites||[]){
+    if(!Number.isFinite(satellite.azimuth_deg)||!Number.isFinite(satellite.elevation_deg)||satellite.elevation_deg<0)continue;
+    const angle=satellite.azimuth_deg*Math.PI/180;
+    const distance=radius*(1-Math.min(satellite.elevation_deg,90)/90);
+    const strength=Math.max(0,Math.min(1,(satellite.cn0_db_hz||0)/45));
+    ctx.globalAlpha=.35+.65*strength;
+    ctx.fillStyle=satellite.used_in_fix?'#a0e6b3':'#91bafa';
+    ctx.beginPath();ctx.arc(x+distance*Math.sin(angle),y-distance*Math.cos(angle),2+strength*2,0,2*Math.PI);ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  const note=sat?(liveGpsFix(gps)?'測位中 · ':'')+sat.visible+'機受信 · '+sat.used+'機使用'
+    :gpsStates[gps.status?.state]||'衛星データを待っています';
+  galleryCaption('gps',note,Boolean(sat?.visible));
+}
+
+function showGallery(data){
+  let poseCount=0;
+  for(const [name] of models){
+    if(name==='puck'&&$('gallery-puck-device').hidden)continue;
+    const pose=data.pose[name];
+    const live=pose?.age_s<2.5;
+    if(live)poseCount++;
+    const heading=live?pose.magnetic_heading_deg:null;
+    $('gallery-'+name+'-heading').textContent=sourceName(name)+(Number.isFinite(heading)?' · '+formatDegrees(heading):'');
+    AuraModels.drawPose($('gallery-'+name),name,pose);
+  }
+  galleryCaption('pose',poseCount?'姿勢を更新中 · 方位は磁北基準':'姿勢データを待っています',poseCount>0);
+  if(!$('head-tab').hidden){
+    updateSpatial(data.head);
+    drawSpatialPreview($('gallery-head'),-52);
+    const status=xrStates[data.head.status?.state];
+    galleryCaption('head',spatialFrame?'6DoF追跡中 · 移動と回転':status||'位置の追跡を待っています',Boolean(spatialFrame));
+  }
+  if(!$('hands-tab').hidden){
+    const frame=liveXrFrame(data.hands,1000);
+    const hands=trackedHands(frame), count=Object.keys(hands).length;
+    $('gallery-hands-visual').dataset.tracking=String(count>0);
+    AuraHands.draw($('gallery-hands'),hands,12,frame?.head_pose,true);
+    const status=xrStates[data.hands.status?.state];
+    galleryCaption('hands',count?count+'手を追跡中':status||'手を探しています',count>0);
+  }
+  if(!$('gps-tab').hidden)gallerySky(data.gps);
+  if(!$('input-tab').hidden){
+    const {active,touch,inventory,pressed,buttons}=data.inputs;
+    const axes=inventory?.devices.find(device=>device.device==='IQS9150')?.axes;
+    const points=active?touch?.contacts||[]:[];
+    drawTouchpad($('gallery-input'),axes,points);
+    const action=$('gallery-input-action'), recent=buttons.at(-1);
+    action.hidden=!active||(!pressed.length&&receivedAgo(recent)>3500);
+    if(!action.hidden)action.textContent=pressed.length?pressed.map(buttonName).join('・')+' 押下'
+      :buttonName(recent.code)+' '+(recent.value?'押下':'解放');
+    galleryCaption('input',active ? (points.length?points.length+'点接触':'接触なし')+' · 監視中'
+      :'Puckのロック解除を待っています',active);
+  }
+}
+
+async function telemetry() {
+  for(;;){
+    const current=view;
+    if(!document.hidden&&['home','pose','head','gps','input','hands'].includes(current)){
+      try{
+        const response=await endpoint('/api/telemetry');
+        if(response.ok&&view===current){
+          const data=await response.json();
+          if(view!==current)continue;
+          if(current==='home')showGallery(data);
+          if(current==='pose')showPose(data);
+          if(current==='head')showSpatial(data.head);
+          if(current==='gps')showGps(data.gps);
+          if(current==='input')showInputs(data.inputs);
+          if(current==='hands')showHands(data.hands);
+        }
+      }catch(_){ /* normal reconnection is shown in the main status */ }
+    }
+    await wait(({home:150,hands:55,head:45,input:70,pose:90})[current]||380);
+  }
+}
+
+$('source').onchange = () => {updateChannels(); updateDetail();};
+$('sensor-search').oninput = () => {updateChannels(); updateDetail();};
+$('record').onclick = async () => {
+  $('record').disabled = true;
+  try {
+    const result = await endpoint('/api/record/' + (recording ? 'stop' : 'start'), {method:'POST'});
+    if (!result.ok) throw Error((await result.json()).error || result.status);
+  } catch (error) {
+    $('record-info').hidden = false; $('record-info').textContent = error.message;
+  }
+};
+$('copy').onclick = () => {
+  if (latest) navigator.clipboard.writeText(JSON.stringify(latest) + '\n').then(() => {
+    $('copy').textContent = 'コピー済み';
+    setTimeout(() => {$('copy').textContent = 'JSONLをコピー';}, 1200);
+  });
+};
+function tab(name) {
+  view = name;
+  for (const tabName of views) {
+    $(tabName+'-tab').setAttribute('aria-selected', String(tabName === name));
+    $(tabName+'-panel').hidden = tabName !== name;
+  }
+  for(const [,model] of models) if(name==='pose')model.begin();else model.end();
+  syncCameraPreviews();
+}
+for (const name of views) $(name+'-tab').onclick = () => tab(name);
+for(const card of galleryCards)card.onclick=()=>{
+  const name=card.dataset.open;
+  tab(name);
+  if(name==='sensors'&&gallerySensor){
+    updateChannels();
+    if(!shown.has(gallerySensor)){
+      $('source').value='all';
+      $('sensor-search').value='';
+      updateChannels();
+    }
+    if(shown.has(gallerySensor)&&selected!==gallerySensor)selectChannel(gallerySensor);
+  }
+  window.scrollTo(0,0);
+  $(name+'-tab').focus({preventScroll:true});
+};
+document.addEventListener('visibilitychange',syncCameraPreviews);
+$('restart').onclick = async () => {
+  $('restart').disabled = true;
+  try { await endpoint('/api/camera/restart-depth', {method:'POST'}); await wait(900); }
+  finally { $('restart').disabled = false; }
+};
+window.addEventListener('resize',draw);
+if (/^[a-f0-9]{32}$/.test(key)) {refresh();telemetry();}
+else $('connection').textContent = '起動時に表示されたURLで開いてください';
+</script>
+</body>
+</html>

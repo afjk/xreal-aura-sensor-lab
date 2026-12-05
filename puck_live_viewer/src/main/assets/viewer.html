@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AURA Live Viewer</title>
+  <style>
+    :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; color: #e9eef7; background: #10141b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1550px; margin: auto; padding: clamp(16px, 3vw, 38px); }
+    header, .feed-head, .feed-tools, .scale { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    header { margin-bottom: 24px; flex-wrap: wrap; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(22px, 3vw, 32px); letter-spacing: -.035em; }
+    #connection { color: #a9b7cb; margin-top: 6px; font-size: 13px; }
+    .actions { display: flex; gap: 8px; }
+    button { appearance: none; border: 1px solid #414c5d; border-radius: 8px; padding: 8px 12px; background: #252e3b; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+    button:focus-visible { outline: 2px solid #7ecbd2; outline-offset: 3px; }
+    button:disabled { opacity: .5; cursor: default; }
+    #stop { color: #ffb4aa; }
+    .feeds { display: grid; grid-template-columns: 16fr 9fr; gap: 16px; align-items: start; }
+    section { min-width: 0; background: #191f29; border: 1px solid #303a49; border-radius: 12px; overflow: hidden; }
+    .feed-head { padding: 13px 16px; }
+    h2 { font-size: 15px; }
+    .detail { color: #adb9cc; font: 12px ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .feed-tools { gap: 8px; }
+    .feed-tools button { padding: 5px 7px; white-space: nowrap; }
+    .screen { position: relative; background: #080b11; aspect-ratio: 16/9; overflow: hidden; }
+    .depth-screen { aspect-ratio: 1; }
+    canvas { width: 100%; height: 100%; display: block; }
+    .placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #a9b7cb; font-size: 14px; text-align: center; padding: 12px; }
+    .placeholder[hidden] { display: none; }
+    .placeholder.stale { inset: auto 0 0; background: #10141bef; color: #ffd88f; }
+    .scale { padding: 12px 16px; color: #bdc8d9; font-size: 12px; }
+    .scale span { white-space: nowrap; }
+    .ramp { height: 9px; border-radius: 8px; flex: 1; background: linear-gradient(90deg, #fad771, #f9755b, #894ab4, #2c397b, #101b38); }
+    @media (max-width: 760px) { .feeds { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>AURA Live Viewer</h1><p id="connection" role="status">USB 接続を確認中</p></div>
+      <div class="actions"><button id="full">全画面</button><button id="stop">配信を停止</button></div>
+    </header>
+    <div class="feeds">
+      <section aria-label="前方カメラ">
+        <div class="feed-head"><h2>前方カメラ</h2><span class="detail" id="rgb-detail">1920 × 1080</span></div>
+        <div class="screen"><canvas id="rgb" width="1920" height="1080"></canvas><p id="rgb-message" class="placeholder">映像を待っています</p></div>
+      </section>
+      <section aria-label="深度画像">
+        <div class="feed-head"><h2>深度画像</h2><div class="feed-tools"><span class="detail" id="depth-detail">160 × 160</span><button id="restart-depth">再接続</button></div></div>
+        <div class="screen depth-screen"><canvas id="depth" width="160" height="160"></canvas><p id="depth-message" class="placeholder">深度を待っています</p></div>
+        <div class="scale"><span>近い 0.25 m</span><i class="ramp" aria-hidden="true"></i><span>6 m 遠い</span></div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const key = location.hash.slice(1);
+    const connection = document.getElementById('connection');
+    const stop = document.getElementById('stop');
+    const full = document.getElementById('full');
+    const restartDepth = document.getElementById('restart-depth');
+    const controller = new AbortController();
+    const names = ['rgb', 'depth'];
+    const messages = {
+      'opening': 'カメラを起動中', 'waiting for frames': 'フレームを待っています',
+      'paused': 'Puckでビューアを表示してください', 'disconnected': 'カメラが切断されました',
+      'live': 'フレームを待っています'
+    };
+    const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    function request(path, options = {}) {
+      const headers = { 'X-Viewer-Key': key, ...options.headers };
+      return fetch(path, { ...options, headers, signal: controller.signal, cache: 'no-store' });
+    }
+
+    async function showFrames(name) {
+      const canvas = document.getElementById(name);
+      const context = canvas.getContext('2d');
+      let after = '0';
+      while (!controller.signal.aborted) {
+        try {
+          const response = await request('/' + name, { headers: { 'X-Frame-After': after } });
+          if (response.status === 204) continue;
+          if (!response.ok) throw new Error(response.status);
+          after = response.headers.get('X-Frame-Sequence') || '0';
+          const bitmap = await createImageBitmap(await response.blob());
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          bitmap.close();
+          document.getElementById(name + '-message').hidden = true;
+        } catch (error) {
+          if (!controller.signal.aborted) await pause(750);
+        }
+      }
+    }
+
+    async function showStatus() {
+      while (!controller.signal.aborted) {
+        try {
+          const response = await request('/status');
+          if (response.status === 403) {
+            connection.textContent = '起動時に表示されたURLで開いてください';
+            controller.abort();
+            stop.disabled = true;
+            restartDepth.disabled = true;
+            return;
+          }
+          if (!response.ok) throw new Error(response.status);
+          const status = await response.json();
+          const recent = (age) => age >= 0 && age < 2000;
+          const isLive = (name) => recent(status[name].ageMs) && status[name].fps > 0;
+          const liveFeeds = names.filter(isLive);
+          connection.textContent = liveFeeds.length === 2 ? 'USB 接続 · ライブ配信中'
+            : liveFeeds.includes('rgb') ? 'USB 接続 · RGB ライブ配信中' : 'USB 接続 · 映像を確認中';
+          for (const name of names) {
+            const feed = status[name];
+            const live = isLive(name);
+            const duplicateDepth = name === 'depth' && feed.ageMs >= 2000 && recent(feed.inputAgeMs);
+            const detail = document.getElementById(name + '-detail');
+            detail.textContent = feed.width + ' × ' + feed.height + (live ? ' · ' + feed.fps.toFixed(1) + ' fps' : '');
+            const message = document.getElementById(name + '-message');
+            message.classList.toggle('stale', duplicateDepth);
+            if (duplicateDepth) {
+              message.textContent = '同じ深度データを受信中 · 最後の変化から ' + Math.floor(feed.ageMs / 1000) + ' 秒';
+            } else if (!live) {
+              message.textContent = messages[feed.state] || 'カメラを利用できません (' + feed.state + ')';
+            }
+            message.hidden = live;
+          }
+        } catch (error) {
+          if (!controller.signal.aborted) connection.textContent = 'PuckへのUSB接続を待っています';
+        }
+        await pause(700);
+      }
+    }
+
+    full.onclick = async () => {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    };
+    if (!document.fullscreenEnabled) full.hidden = true;
+    restartDepth.onclick = async () => {
+      restartDepth.disabled = true;
+      try {
+        const response = await request('/restart-depth', { method: 'POST' });
+        if (!response.ok) throw new Error(response.status);
+        await pause(1000);
+      } catch (error) {
+        connection.textContent = '深度カメラに再接続できませんでした';
+      } finally {
+        restartDepth.disabled = controller.signal.aborted;
+      }
+    };
+    stop.onclick = async () => {
+      stop.disabled = true;
+      try {
+        const response = await request('/stop', { method: 'POST' });
+        if (!response.ok) throw new Error(response.status);
+      } catch (error) {
+        stop.disabled = false;
+        connection.textContent = '停止できませんでした。Puckのビューアでも停止できます';
+        return;
+      }
+      controller.abort();
+      restartDepth.disabled = true;
+      connection.textContent = '配信を停止しました';
+      for (const name of names) {
+        const canvas = document.getElementById(name);
+        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+        const message = document.getElementById(name + '-message');
+        message.textContent = '配信停止';
+        message.hidden = false;
+      }
+    };
+
+    if (/^[a-f0-9]{32}$/.test(key)) {
+      names.forEach(showFrames);
+      showStatus();
+    } else {
+      connection.textContent = '起動時に表示されたURLで開いてください';
+      stop.disabled = true;
+      restartDepth.disabled = true;
+    }
+  </script>
+</body>
+</html>

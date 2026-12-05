@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puckセットアップ | AURA Sensor Lab</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#121714;color:#e7eee9;--muted:#a9b8ad;--green:#a0e6b3;--line:#34433a}
+*{box-sizing:border-box}body{margin:0}main{width:min(680px,100%);margin:0 auto;padding:clamp(20px,5vw,50px) 18px}
+p,h1,h2,ol{margin:0}p{line-height:1.65}[hidden]{display:none!important}
+.brand{color:var(--green);font-weight:650;font-size:14px}
+h1{font-size:clamp(27px,5vw,42px);letter-spacing:-.045em;margin:5px 0 12px}
+.instructions{color:var(--muted);margin-bottom:23px}
+.steps{list-style:none;padding:0;border:1px solid var(--line);border-radius:14px;background:#1a211d;overflow:hidden}
+.steps li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:13px;padding:16px}
+.steps li+li,.actions{border-top:1px solid var(--line)}
+.steps li::before{content:'';width:10px;height:10px;border:1px solid #728479;border-radius:50%;margin-top:6px}
+.steps li[data-ready=true]::before{background:var(--green);border-color:var(--green)}
+h2{font-size:15px}.steps p,.hint{color:var(--muted);font-size:13px;margin-top:3px}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px}
+button{font:inherit;font-weight:650;color:#152219;background:var(--green);border:0;border-radius:8px;padding:10px 14px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--green);outline-offset:4px}
+button:disabled{opacity:.5;cursor:default}
+.error{margin:14px 0;color:#ffb5a0;white-space:pre-line;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">AURA Sensor Lab</p>
+  <h1>Puckセットアップ</h1>
+  <p class="instructions">グラスをPuckにつなぎ、Puckの充電用USB-CポートをこのPCにつなぎます。Puckをロック解除してから進めてください。</p>
+  <div class="steps">
+    <ol class="steps" style="border:0;border-radius:0">
+      <li id="adb-step"><div><h2>PCのADB</h2><p id="adb">確認中</p></div></li>
+      <li id="device-step"><div><h2>PuckのUSB接続</h2><p id="device">確認中</p></div></li>
+      <li id="apk-step"><div><h2>Puck用APK</h2><p id="apk">Puckを待っています</p></div></li>
+    </ol>
+    <div class="actions"><button id="next" disabled>確認中</button><p class="hint" id="progress" role="status"></p></div>
+  </div>
+  <p class="error" id="error" role="alert" hidden></p>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const key=location.hash.slice(1);
+const next=$('next');
+let action=null, submitting=false;
+const devices={
+  ready:'AURA Compute Puckを認識しました',
+  waiting:'USB接続を待っています。PuckでUSBデバッグを有効にしてください。',
+  unauthorized:'Puckの画面に出る「USBデバッグを許可」を選んでください。',
+  offline:'Puckが応答していません。ロック解除してUSBを接続し直してください。',
+  multiple:'Puckが複数接続されています。インストールする1台を接続してください。'
+};
+const packages={unknown:'Puckを待っています',missing:'未インストール',outdated:'同梱版に更新できます',current:'同梱版をインストール済み'};
+const operations={prepare:'Google公式のADBを準備しています…',install:'Puckへ転送してインストールしています…',viewer:'ライブビューアを起動しています…'};
+const request=(suffix,method='GET')=>fetch('/api/setup'+suffix,{method,cache:'no-store',headers:{'X-Viewer-Key':key}});
+const errorText=text=>{$('error').textContent=text||'';$('error').hidden=!text;};
+function render(state){
+  $('adb').textContent=state.adb===null?'確認中':state.adb?'準備済み':'初回にGoogle公式のPlatform-Toolsを取得します。';
+  $('device').textContent=state.adb?devices[state.device]:'ADBの準備後に確認します。';
+  $('apk').textContent=state.installed&&state.apk==='current'?'インストール完了':packages[state.apk];
+  $('adb-step').dataset.ready=String(state.adb===true);
+  $('device-step').dataset.ready=String(state.device==='ready');
+  $('apk-step').dataset.ready=String(state.apk==='current');
+  action=state.adb===false?'prepare':state.device!=='ready'?null:state.apk==='current'?'viewer'
+    :['missing','outdated'].includes(state.apk)?'install':null;
+  const labels={prepare:'ADBを準備',install:state.apk==='outdated'?'APKを更新':'APKをインストール',viewer:'ライブビューアを起動'};
+  next.textContent=labels[action]||(state.adb===null?'確認中':'接続待ち');
+  next.disabled=submitting||Boolean(state.operation)||!action;
+  $('progress').textContent=operations[state.operation]||'';
+  errorText(state.error||state.probe_error);
+  if(state.viewing)location.replace('/#'+key);
+}
+async function refresh(){
+  try{
+    const response=await request('');
+    if(!response.ok)throw Error('起動時に表示されたセットアップURLで開き直してください。');
+    render(await response.json());
+  }catch(error){next.disabled=true;errorText(error.message);}
+}
+next.onclick=async()=>{
+  if(!action||submitting)return;
+  submitting=true;
+  next.disabled=true;
+  try{
+    const response=await request('/'+action,'POST');
+    if(!response.ok)throw Error((await response.json()).error||'処理を開始できませんでした。');
+    await refresh();
+  }catch(error){errorText(error.message);}
+  finally{submitting=false;}
+};
+async function monitor(){
+  while(true){await refresh();await new Promise(resolve=>setTimeout(resolve,850));}
+}
+if(/^[a-f0-9]{32}$/.test(key))monitor();
+else errorText('起動時に表示されたセットアップURLで開いてください。');
+</script>
+</body>
+</html>
