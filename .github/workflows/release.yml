@@ -68,8 +68,8 @@ jobs:
           path: apk
       - name: Test and package
         run: |
-          uv run --no-project --python 3.13.13 python -m unittest -v
-          uv run --no-project --python 3.13.13 --with 'pyinstaller==6.22.3' \
+          uv run --no-project --managed-python --python 3.13.13 python -m unittest -v
+          uv run --no-project --managed-python --python 3.13.13 --with 'pyinstaller==6.22.3' \
             python tools/package_release.py --apk apk/AuraLiveViewer.apk --output dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

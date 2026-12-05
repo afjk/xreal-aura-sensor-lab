@@ -21,7 +21,7 @@ def main():
         key.write_bytes(base64.b64decode(signing["keystore"], validate=True))
         key.chmod(0o600)
         subprocess.run(
-            [apksigner, "sign", "--ks", str(key), "--ks-key-alias", "aura-release",
+            [apksigner, "sign", "--ks", str(key), "--ks-type", "PKCS12", "--ks-key-alias", "aura-release",
              "--ks-pass", "env:AURA_KEYSTORE_PASSWORD", "--out", output_apk, unsigned_apk],
             env={**os.environ, "AURA_KEYSTORE_PASSWORD": signing["password"]},
             check=True,
