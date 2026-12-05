@@ -131,13 +131,16 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
   .on-device .gallery-visual,.on-device .gallery-card.primary .gallery-visual{height:clamp(92px,17vh,122px)}
   .on-device .gallery-card.waveform .gallery-visual{height:clamp(64px,12vh,86px)}
 }
+#dataset-settings{border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:12px}
+#dataset-settings .xr-controls{margin:8px 0}#dataset-settings input:not([type=checkbox]){background:#18251e;border:1px solid var(--line);border-radius:4px;color:inherit;padding:5px;max-width:100%}
+#dataset-channels{max-height:200px;overflow:auto}#dataset-preview-box img{width:45%;max-height:230px;object-fit:contain}#dataset-path{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <main>
 <header>
   <div><h1>AURA Sensor Lab</h1><p id="connection" class="muted" role="status">接続を確認中</p></div>
-  <div class="actions"><div id="battery" class="battery" hidden><span class="battery-track" aria-hidden="true"><i id="battery-fill"></i></span><span id="battery-label"></span></div><span id="events" class="muted"></span><button id="record" aria-pressed="false" disabled>JSONL記録を開始</button></div>
+  <div class="actions"><button id="dataset-badge" hidden>データセット収録中</button><div id="battery" class="battery" hidden><span class="battery-track" aria-hidden="true"><i id="battery-fill"></i></span><span id="battery-label"></span></div><span id="events" class="muted"></span><button id="record" aria-pressed="false" disabled>JSONL記録を開始</button></div>
 </header>
 <div id="permissions" hidden>
   <button data-permission="camera" hidden>カメラを許可</button>
@@ -150,6 +153,7 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
   <button id="sensors-tab" role="tab" aria-selected="false" aria-controls="sensors-panel">センサー</button>
   <button id="pose-tab" role="tab" aria-selected="false" aria-controls="pose-panel">姿勢・方位</button>
   <button id="head-tab" role="tab" aria-selected="false" aria-controls="head-panel" hidden>グラスの6DoF</button>
+  <button id="recording-tab" role="tab" aria-selected="false" aria-controls="recording-panel" hidden>データセット収録</button>
   <button id="gps-tab" role="tab" aria-selected="false" aria-controls="gps-panel" hidden>GPS</button>
   <button id="input-tab" role="tab" aria-selected="false" aria-controls="input-panel" hidden>Puck入力</button>
   <button id="hands-tab" role="tab" aria-selected="false" aria-controls="hands-panel" hidden>手のトラッキング</button>
@@ -246,6 +250,22 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
     <div class="pane"><canvas id="head-view" class="hand-view" aria-label="グラスの3D姿勢と移動軌跡"></canvas><div id="head-values" class="data-grid"></div><p class="state-note">軌跡は表示中の直近30秒。軸はAndroid XRのローカル座標で、原点を変えてもJSONLには元の座標を記録します。</p></div>
   </section>
 </div>
+<div id="recording-panel" role="tabpanel" aria-labelledby="recording-tab" hidden>
+  <section class="panel"><div class="panel-head"><h2 id="dataset-title">データセット収録</h2><strong id="dataset-state" role="status">待機中</strong></div>
+    <div class="pane"><fieldset id="dataset-settings"><legend>収録設定</legend>
+      <div class="xr-controls"><label>保存先 <input id="dataset-destination" size="26"></label><label>収録条件 <input id="dataset-conditions" placeholder="場所・装着状態など"></label></div>
+      <div class="xr-controls"><label><input id="dataset-rgb" type="checkbox" checked> RGB</label><select id="dataset-size" aria-label="RGB解像度"></select><select id="dataset-rgb-fps" aria-label="RGB収録FPS"></select>
+      <label>JPEG品質 <input id="dataset-quality" type="number" min="1" max="100" value="74"></label>
+      <label><input id="dataset-depth" type="checkbox" checked> Depth</label><select id="dataset-depth-fps" aria-label="Depth収録FPS"></select></div>
+      <div class="xr-controls"><label><input id="dataset-imu" type="checkbox" checked> Androidセンサー</label><label><input id="dataset-head" type="checkbox" checked> 6DoF</label><label><input id="dataset-gps" type="checkbox" checked> GPS・GNSS</label>
+      <label><input id="dataset-preview" type="checkbox" checked> プレビュー</label><label><input id="dataset-light" type="checkbox"> 軽量収録</label></div>
+      <details><summary>収録するセンサーチャンネル</summary><div id="dataset-channels" class="xr-controls"></div></details>
+    </fieldset>
+    <div class="xr-controls"><button id="dataset-start" disabled>収録開始</button><button id="dataset-stop" disabled>収録停止</button></div>
+    <div id="dataset-metrics" class="data-grid"></div><p id="dataset-path" class="state-note"></p><p id="dataset-error" class="error" role="status"></p>
+    <div id="dataset-preview-box" hidden><img id="dataset-preview-rgb" alt="RGBプレビュー"><img id="dataset-preview-depth" alt="深度プレビュー"></div>
+    </div></section>
+</div>
 <div id="gps-panel" class="instrument-grid" role="tabpanel" aria-labelledby="gps-tab" hidden>
   <section class="panel"><div class="panel-head"><h2>衛星の3D天空図</h2><button id="gps-sky-reset">視点を戻す</button></div>
     <div class="pane"><canvas id="gps-sky" tabindex="0" aria-label="Puckから見た衛星の方向。ドラッグまたは矢印キーで回転" aria-describedby="gps-count"></canvas>
@@ -287,6 +307,7 @@ table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:ta
 <script src="/attitude.js"></script>
 <script src="/leaflet/leaflet.js"></script>
 <script src="/gps.js"></script>
+<script src="/recording.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const standalone = location.origin === 'https://dashboard.aura.invalid';
@@ -297,7 +318,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const colors = ['#a0e6b3','#f1bc79','#aabcf7','#e98c9e','#cfb0f4','#7bcadb','#e3df8a'];
 let channels = [], shown = new Map(), selected = '', enabled = new Set(), fields = [], unit = [], series = [];
 let latest = null, recording = false, view = 'home', cameraTasks = null, cameraTaskView = null;
-const views = ['home','sensors','pose','head','gps','input','hands','cameras'];
+const views = ['home','sensors','pose','head','gps','input','hands','cameras','recording'];
 const galleryCards = [...document.querySelectorAll('[data-open]')];
 let initialTabPending = views.includes(initialView);
 const models = ['glasses','puck'].map(name => [name,AuraModels.viewModel($(name+'-model'),name)]);
@@ -474,7 +495,7 @@ async function refresh() {
       const waiting = status.sample_age_s === null || status.sample_age_s >= 3;
       $('connection').textContent = title + ' · ' + status.detail + (waiting ? ' · センサーを待っています' : '');
       $('events').textContent = status.events.toLocaleString() + ' イベント';
-      const capabilities={cameras:status.cameras,gps:status.gps,input:status.inputs,hands:status.hands,head:status.head};
+      const capabilities={recording:status.mode==="puck",cameras:status.cameras,gps:status.gps,input:status.inputs,hands:status.hands,head:status.head};
       for(const [name,available] of Object.entries(capabilities))$(name+'-tab').hidden=!available;
       for(const card of galleryCards){
         const name=card.dataset.open;
@@ -1032,6 +1053,7 @@ $('copy').onclick = () => {
   });
 };
 function tab(name) {
+  if(datasetQuiet && name!=="recording")name="recording";
   view = name;
   if(standalone)requestPad(name,name==='input').catch(()=>{});
   for (const tabName of views) {
@@ -1039,8 +1061,10 @@ function tab(name) {
     $(tabName+'-panel').hidden = tabName !== name;
   }
   for(const [,model] of models) if(name==='pose')model.begin();else model.end();
+  if(name==='recording')openDatasetPage();
   syncCameraPreviews();
 }
+$('dataset-badge').onclick=()=>tab('recording');
 for (const name of views) $(name+'-tab').onclick = () => tab(name);
 for(const card of galleryCards)card.onclick=()=>{
   const name=card.dataset.open;

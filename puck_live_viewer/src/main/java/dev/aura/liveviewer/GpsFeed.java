@@ -10,11 +10,11 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
 
-import java.util.function.Consumer;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+
+import java.util.function.Consumer;
 
 final class GpsFeed implements LocationListener {
     private static final String PROVIDER = LocationManager.GPS_PROVIDER;
@@ -84,12 +84,14 @@ final class GpsFeed implements LocationListener {
     }
 
     private void fix(Location sample, boolean cached) {
+        long received = SystemClock.elapsedRealtimeNanos();
         try {
             var field = new GeomagneticField((float) sample.getLatitude(), (float) sample.getLongitude(),
                     sample.hasAltitude() ? (float) sample.getAltitude() : 0f, sample.getTime());
             output.accept(base("gps_fix")
                     .put("state", cached ? "cached" : "fixed")
-                    .put("cached", cached)
+                            .put("cached", cached)
+                            .put("callback_received_elapsed_ns", Long.toString(received))
                     .put("age_ms_at_read", Math.max(0, (SystemClock.elapsedRealtimeNanos()
                             - sample.getElapsedRealtimeNanos()) / 1_000_000))
                     .put("device_time_ns", Long.toString(sample.getElapsedRealtimeNanos()))

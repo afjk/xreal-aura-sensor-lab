@@ -23,7 +23,7 @@ DESKTOP_FILES = (
     "README.md", "Start-Mac.command", "Start-Windows.cmd", "Start-Glasses-Mac.command",
     "Start-Glasses-Windows.cmd", "Setup-Puck-Mac.command",
     "Setup-Puck-Windows.cmd", "sensor_lab.py", "transport.py", "attitude.py", "attitude.js",
-    "aura_imu.py", "descriptions.py", "sensor_catalog.json", "puck_input.py", "puck_setup.py", "index.html", "setup.html",
+    "aura_imu.py", "dataset_pc.py", "dataset_tool.py", "descriptions.py", "sensor_catalog.json", "puck_input.py", "puck_setup.py", "index.html", "setup.html",
 )
 
 
@@ -76,6 +76,11 @@ def main():
         shutil.copytree(ROOT / "licenses", stage / "licenses")
         shutil.copytree(ROOT / "web", stage / "web")
         shutil.copy2(args.apk, stage / "AuraLiveViewer.apk")
+        (stage/"docs").mkdir()
+        for name in ("dataset.md","recording-benchmarks.md"):
+            shutil.copy2(ROOT/"docs"/name,stage/"docs"/name)
+        (stage/"tools").mkdir()
+        shutil.copy2(ROOT/"tools"/"benchmark_dataset.py",stage/"tools"/"benchmark_dataset.py")
         bundle_windows_python(stage / "python-win")
         bundle_macos(stage, work)
 

@@ -1,6 +1,5 @@
 package dev.aura.liveviewer;
 
-import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -26,6 +25,7 @@ final class FrameServer implements AutoCloseable {
     private final ServerSocket listener;
     private final ExecutorService workers = Executors.newFixedThreadPool(6);
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
+    private final DatasetRecorder recorder;
     private final String key;
     private final byte[] html;
     private final CameraFeed rgb;
@@ -35,7 +35,11 @@ final class FrameServer implements AutoCloseable {
     private final Runnable stop;
 
     FrameServer(int port, String key, byte[] html, CameraFeed rgb, CameraFeed depth, SensorFeed sensors,
-                Runnable restartDepth, Runnable stop) throws IOException {
+            Runnable restartDepth,
+            Runnable stop,
+            DatasetRecorder recorder)
+            throws IOException {
+        this.recorder = recorder;
         this.key = key;
         this.html = html;
         this.rgb = rgb;
@@ -105,7 +109,39 @@ final class FrameServer implements AutoCloseable {
                 respond(output, "403 Forbidden", "text/plain", "", new byte[0]);
                 return;
             }
-            if (method.equals("GET") && path.equals("/sensors") && sensors != null) {
+            if (method.equals("GET") && path.equals("/dataset/options")) {
+                datasetJson(output, recorder.options());
+            } else if (method.equals("GET") && path.equals("/dataset/clock")) {
+                datasetJson(output, DatasetRecorder.clock());
+            } else if (method.equals("POST") && path.startsWith("/dataset/stop?id=")) {
+                recorder.stop(android.net.Uri.parse(path).getQueryParameter("id"), null);
+                datasetJson(output, recorder.status());
+            } else if (method.equals("POST") && path.startsWith("/dataset/stream?")) {
+                DatasetRecorder.Run run;
+                try {
+                    var settings =
+                            new JSONObject(
+                                    android.net.Uri.parse(path).getQueryParameter("settings"));
+                    run = recorder.prepare(settings, false);
+                } catch (Exception e) {
+                    respond(
+                            output,
+                            "400 Bad Request",
+                            "text/plain",
+                            "",
+                            e.toString().getBytes(StandardCharsets.UTF_8));
+                    return;
+                }
+                try {
+                    output.write(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                                    .getBytes(StandardCharsets.US_ASCII));
+                    output.flush();
+                    run.write(new CaptureSink.Usb(output));
+                } finally {
+                    run.finish("USB stream closed");
+                }
+            } else if (method.equals("GET") && path.equals("/sensors") && sensors != null) {
                 streamSensors(output, sensorAfter);
             } else if (method.equals("GET") && path.equals("/status")) {
                 var data = new JSONObject().put("rgb", rgb.status()).put("depth", depth.status());
@@ -169,10 +205,19 @@ final class FrameServer implements AutoCloseable {
         }
     }
 
+    private static void datasetJson(OutputStream out, JSONObject value) throws IOException {
+        respond(
+                out,
+                "200 OK",
+                "application/json",
+                "",
+                value.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
     private static String readLine(BufferedInputStream input) throws IOException {
         var bytes = new ByteArrayOutputStream();
         for (int next; (next = input.read()) >= 0 && next != '\n'; ) {
-            if (bytes.size() >= 8192) throw new IOException("HTTP header too long");
+            if (bytes.size() >= 65536) throw new IOException("HTTP header too long");
             if (next != '\r') bytes.write(next);
         }
         return bytes.toString(StandardCharsets.US_ASCII.name());
