@@ -44,7 +44,8 @@ def bundle_macos(target, work):
         "--noconfirm", "--onefile", "--name", "aura-sensor-lab-mac",
         "--distpath", str(target), "--workpath", str(work / "work"), "--specpath", str(work),
         "--add-data", f"{ROOT / 'index.html'}:.", "--add-data", f"{ROOT / 'setup.html'}:.",
-        "--add-data", f"{ROOT / 'sensor_catalog.json'}:.", "--add-data", f"{ROOT / 'attitude.js'}:.", str(ROOT / "sensor_lab.py"),
+        "--add-data", f"{ROOT / 'sensor_catalog.json'}:.", "--add-data", f"{ROOT / 'attitude.js'}:.",
+        "--add-data", f"{ROOT / 'web'}:web", str(ROOT / "sensor_lab.py"),
     ])
     launcher = target / "aura-sensor-lab-mac"
     subprocess.run(["codesign", "--verify", launcher], check=True)
@@ -73,6 +74,7 @@ def main():
         for name in DESKTOP_FILES:
             shutil.copy2(ROOT / name, stage / name)
         shutil.copytree(ROOT / "licenses", stage / "licenses")
+        shutil.copytree(ROOT / "web", stage / "web")
         shutil.copy2(args.apk, stage / "AuraLiveViewer.apk")
         bundle_windows_python(stage / "python-win")
         bundle_macos(stage, work)

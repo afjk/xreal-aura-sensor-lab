@@ -1,6 +1,7 @@
 package dev.aura.liveviewer;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -40,6 +41,7 @@ import static dev.aura.liveviewer.DashboardSensors.object;
 public final class StandaloneActivity extends ComponentActivity {
     private static final String HOST = "dashboard.aura.invalid", HEAD = "android.permission.HEAD_TRACKING", HAND = "android.permission.HAND_TRACKING";
     private static final Set<String> PAGES = Set.of("home","sensors","pose","head","hands","gps","input","cameras");
+    private static final Set<String> ASSETS = Set.of("/", "/attitude.js", "/gps.js", "/leaflet/leaflet.js", "/leaflet/leaflet.css");
     private final String key = UUID.randomUUID().toString().replace("-","");
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread ioThread = new HandlerThread("Dashboard sensors"), cameraThread = new HandlerThread("Dashboard cameras");
@@ -87,7 +89,8 @@ public final class StandaloneActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this,stopMeasuring);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false); web.getSettings().setAllowContentAccess(false);
-        web.getSettings().setBlockNetworkLoads(true);
+        web.getSettings().setUserAgentString(web.getSettings().getUserAgentString()
+                + " AURASensorLab (+https://github.com/afjk/xreal-aura-sensor-lab)");
         web.setBackgroundColor(0xff121714);
         web.setWebViewClient(new DashboardClient());
         setContentView(web);
@@ -200,17 +203,29 @@ public final class StandaloneActivity extends ComponentActivity {
 
     // Intercept the dashboard's private HTTPS origin inside WebView. No HTTP server or USB connection is involved.
     private final class DashboardClient extends WebViewClient {
-        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (request.isForMainFrame() && request.hasGesture()
+                    && "https://www.openstreetmap.org/copyright".equals(request.getUrl().toString())) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl())); }
+                catch (ActivityNotFoundException ignored) { /* No browser installed. */ }
+            }
+            return true;
+        }
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             Uri uri = req.getUrl();
-            if (!"https".equals(uri.getScheme()) || !HOST.equals(uri.getEncodedAuthority())) return json(403,null);
+            if (!"https".equals(uri.getScheme())) return json(403,null);
+            if (!req.isForMainFrame() && "GET".equals(req.getMethod())
+                    && "tile.openstreetmap.org".equals(uri.getEncodedAuthority()) && uri.getEncodedQuery() == null
+                    && uri.getEncodedPath().matches("/[0-9]{1,2}/[0-9]{1,6}/[0-9]{1,6}\\.png")) return null;
+            if (!HOST.equals(uri.getEncodedAuthority())) return json(403,null);
             String path = uri.getPath();
             try {
-                if ("/".equals(path) || "/attitude.js".equals(path)) {
+                if (ASSETS.contains(path)) {
                     boolean html = "/".equals(path);
-                    return response(200,html ? "text/html" : "application/javascript",getAssets().open(html ? "index.html" : "attitude.js"),
-                            Map.of("Cache-Control","no-store","Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'"));
+                    String mime = html ? "text/html" : path.endsWith(".css") ? "text/css" : "application/javascript";
+                    return response(200,mime,getAssets().open(html ? "index.html" : path.substring(1)),
+                            Map.of("Cache-Control","no-store","Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org; base-uri 'none'; form-action 'none'"));
                 }
                 if (!key.equals(req.getRequestHeaders().entrySet().stream()
                         .filter(e -> e.getKey().equalsIgnoreCase("X-Viewer-Key")).map(Map.Entry::getValue).findFirst().orElse("")))
