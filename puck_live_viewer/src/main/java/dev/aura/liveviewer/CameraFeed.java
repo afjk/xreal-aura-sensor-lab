@@ -22,6 +22,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 final class CameraFeed {
     record Frame(long sequence, long timeMs, long timestampNs, double fps, byte[] jpeg, byte[] rawDepth) {}
 
@@ -251,6 +254,17 @@ final class CameraFeed {
             frame = latest;
         }
         return frame;
+    }
+
+    JSONObject status() throws JSONException {
+        var frame = latestFrame();
+        long now = SystemClock.elapsedRealtime();
+        long lastInput = lastInputMs();
+        return new JSONObject().put("state", state())
+                .put("width", width).put("height", height)
+                .put("fps", frame == null ? 0 : frame.fps())
+                .put("ageMs", frame == null ? -1 : Math.max(0, now - frame.timeMs()))
+                .put("inputAgeMs", lastInput < 0 ? -1 : Math.max(0, now - lastInput));
     }
 
     Frame latestFrame() {

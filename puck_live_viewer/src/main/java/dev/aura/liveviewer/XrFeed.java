@@ -16,7 +16,8 @@ import androidx.xr.runtime.Session;
 import androidx.xr.runtime.SessionConfigureSuccess;
 import androidx.xr.runtime.SessionCreateSuccess;
 import androidx.xr.runtime.math.Pose;
-import androidx.xr.scenecore.Scene;
+
+import java.util.function.Consumer;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,11 +27,12 @@ import java.util.UUID;
 
 final class XrFeed {
     private final Activity activity;
-    private final SensorFeed output;
+    private final Consumer<JSONObject> output;
     private final boolean useHead;
     private final boolean useHands;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String sessionId;
+    private Session session;
     private Hand left;
     private Hand right;
     private ArDevice head;
@@ -43,7 +45,7 @@ final class XrFeed {
     private boolean focused;
     private final Runnable poll = this::sample;
 
-    XrFeed(Activity activity, SensorFeed output, boolean useHead, boolean useHands) {
+    XrFeed(Activity activity, Consumer<JSONObject> output, boolean useHead, boolean useHands) {
         this.activity = activity;
         this.output = output;
         this.useHead = useHead;
@@ -52,34 +54,31 @@ final class XrFeed {
 
     @SuppressWarnings("deprecation")
     void start(boolean headPermitted, boolean handsPermitted) {
-        if (running) return;
         boolean configureHead = useHead && headPermitted;
         boolean configureHands = useHands && handsPermitted;
+        if (running && (!configureHead || head != null) && (!configureHands || left != null)) return;
         if (useHead && !headPermitted) status("head", "permission_required");
         if (useHands && !handsPermitted) status("hand", "permission_required");
         if (!configureHead && !configureHands) return;
         try {
-            if (left == null && head == null) {
+            if (session == null) {
                 var created = Session.create(activity);
                 if (!(created instanceof SessionCreateSuccess success))
                     throw new IllegalStateException(created.getClass().getSimpleName());
-                var session = success.getSession();
-                if (configureHead) {
-                    var config = new Config.Builder(session.getConfig()).setDeviceTracking(DeviceTrackingMode.SPATIAL).build();
-                    if (session.configure(config) instanceof SessionConfigureSuccess) head = ArDevice.getInstance(session);
-                    else status("head", "unavailable");
-                }
-                if (configureHands) {
-                    var config = new Config.Builder(session.getConfig()).setHandTracking(HandTrackingMode.BOTH).build();
-                    if (session.configure(config) instanceof SessionConfigureSuccess) {
-                        left = Hand.left(session);
-                        right = Hand.right(session);
-                    } else status("hand", "unavailable");
-                }
-                for (var connector : session.getSessionConnectors()) {
-                    if (connector instanceof Scene scene) scene.requestFullSpaceMode();
-                }
+                session = success.getSession();
                 sessionId = UUID.randomUUID().toString();
+            }
+            if (configureHead && head == null) {
+                var config = new Config.Builder(session.getConfig()).setDeviceTracking(DeviceTrackingMode.SPATIAL).build();
+                if (session.configure(config) instanceof SessionConfigureSuccess) head = ArDevice.getInstance(session);
+                else status("head", "unavailable");
+            }
+            if (configureHands && left == null) {
+                var config = new Config.Builder(session.getConfig()).setHandTracking(HandTrackingMode.BOTH).build();
+                if (session.configure(config) instanceof SessionConfigureSuccess) {
+                    left = Hand.left(session);
+                    right = Hand.right(session);
+                } else status("hand", "unavailable");
             }
             running = head != null || left != null;
             if (running) focusChanged(activity.hasWindowFocus());
@@ -135,7 +134,7 @@ final class XrFeed {
         Object value = "tracking".equals(tracking) ? pose(state.getDevicePose()) : JSONObject.NULL;
         if ("tracking".equals(tracking) && value == JSONObject.NULL) tracking = "invalid";
         if (value != JSONObject.NULL || !tracking.equals(lastHeadState)) {
-            output.event(frame("head_pose", timestamp).put("state", tracking).put("pose", value));
+            output.accept(frame("head_pose", timestamp).put("state", tracking).put("pose", value));
             lastHeadState = tracking;
         }
         return value;
@@ -147,7 +146,7 @@ final class XrFeed {
         String ls = tracking(l.getTrackingState()), rs = tracking(r.getTrackingState());
         if (!ls.equals(lastLeftState) || !rs.equals(lastRightState)
                 || ("tracking".equals(ls) && l != lastLeft) || ("tracking".equals(rs) && r != lastRight)) {
-            output.event(frame("hand_frame", timestamp).put("head_pose", headPose)
+            output.accept(frame("hand_frame", timestamp).put("head_pose", headPose)
                     .put("left", joints(l, ls)).put("right", joints(r, rs)));
             lastLeft = l;
             lastRight = r;
@@ -194,7 +193,7 @@ final class XrFeed {
 
     private void status(String stream, String value) {
         try {
-            output.event(event(stream + "_status").put("state", value)
+            output.accept(event(stream + "_status").put("state", value)
                     .put("device_time_ns", Long.toString(SystemClock.elapsedRealtimeNanos())));
         } catch (JSONException error) {
             Log.w(ViewerActivity.TAG, "XR status", error);

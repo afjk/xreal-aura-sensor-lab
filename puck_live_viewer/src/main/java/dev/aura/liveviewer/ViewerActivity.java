@@ -78,7 +78,8 @@ public final class ViewerActivity extends ComponentActivity {
         windowContent();
         key = getIntent().getStringExtra("key");
         if (key == null || !key.matches("[0-9a-f]{32}")) {
-            status.setText("Launch the viewer from your Mac.");
+            startActivity(new Intent(this, StandaloneActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            finish();
             return;
         }
 
@@ -92,11 +93,11 @@ public final class ViewerActivity extends ComponentActivity {
             sensorHandler = new Handler(sensorThread.getLooper());
             sensors = new SensorFeed(getSystemService(SensorManager.class), sensorHandler);
             if (getIntent().getBooleanExtra("gps", false)) {
-                gps = new GpsFeed(getSystemService(LocationManager.class), sensorHandler, sensors);
+                gps = new GpsFeed(getSystemService(LocationManager.class), sensorHandler, sensors::event);
             }
             boolean hands = getIntent().getBooleanExtra("hands", false);
             boolean head = getIntent().getBooleanExtra("head_pose", false);
-            if (hands || head) xr = new XrFeed(this, sensors, head, hands);
+            if (hands || head) xr = new XrFeed(this, sensors::event, head, hands);
         }
         CameraManager cameras = getSystemService(CameraManager.class);
         rgb = new CameraFeed(cameras, captureHandler, "0", ImageFormat.YUV_420_888, 1920, 1080);

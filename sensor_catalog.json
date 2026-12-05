@@ -1,0 +1,32 @@
+{
+  "android": {
+    "1": {"label": "加速度", "meaning": "重力を含むXYZの加速度。静止していても重力に沿う軸に約9.8 m/s²が出ます。", "fields": ["x", "y", "z"], "unit": "m/s²"},
+    "2": {"label": "磁気", "meaning": "端末座標のXYZ方向の磁場。重力と合わせると磁北の方向を推定できます。", "fields": ["x", "y", "z"], "unit": "µT"},
+    "4": {"label": "ジャイロ", "meaning": "XYZ各軸まわりの角速度。止まっているとゼロに近づきます。", "fields": ["x", "y", "z"], "unit": "rad/s"},
+    "5": {"label": "照度", "meaning": "センサーに入る光の強さ。単位はルクス（lx）です。", "fields": ["light"], "unit": "lx"},
+    "6": {"label": "気圧", "meaning": "センサーが測る気圧。単位はhPaです。", "fields": ["pressure"], "unit": "hPa"},
+    "8": {"label": "近接", "meaning": "物体がセンサーに近いかを示します。機種によって近・遠の2値です。", "fields": ["distance"], "unit": "cm"},
+    "9": {"label": "重力", "meaning": "加速度などからAndroidが推定した、端末座標の重力ベクトルです。", "fields": ["x", "y", "z"], "unit": "m/s²"},
+    "10": {"label": "線形加速度", "meaning": "重力成分を除いてAndroidが推定した、端末の並進加速度です。", "fields": ["x", "y", "z"], "unit": "m/s²"},
+    "11": {"label": "回転ベクトル", "meaning": "加速度・ジャイロ・磁気を融合した姿勢。x、y、z、wはクォータニオンです。", "fields": ["x", "y", "z", "w", "accuracy"], "unit": null},
+    "12": {"label": "相対湿度", "meaning": "センサー位置の相対湿度です。", "fields": ["humidity"], "unit": "%"},
+    "13": {"label": "温度", "meaning": "端末のこのチャンネルが報告する温度。筐体内のセンサー値も含みます。", "fields": ["temperature"], "unit": "°C"},
+    "14": {"label": "磁気・未校正", "meaning": "XYZの磁場とバイアス欄。グラスの推定方位は磁気の歪みに影響されます。", "fields": ["x", "y", "z", "bias_x", "bias_y", "bias_z"], "unit": "µT"},
+    "15": {"label": "相対姿勢", "meaning": "磁場を使わない回転ベクトル。向きの変化は追えますが、絶対方位は徐々にずれます。", "fields": ["x", "y", "z", "w"], "unit": null},
+    "16": {"label": "ジャイロ・未校正", "meaning": "XYZの角速度に続き、利用可能ならXYZのバイアス推定値が入ります。", "fields": ["x", "y", "z", "bias_x", "bias_y", "bias_z"], "unit": "rad/s"},
+    "20": {"label": "地磁気姿勢", "meaning": "加速度と磁気から求める回転ベクトル。ジャイロを使わない推定です。", "fields": ["x", "y", "z", "w", "accuracy"], "unit": null},
+    "22": {"label": "傾き検知", "meaning": "端末の向きに大きな傾きが検知された時に届くイベントです。"},
+    "27": {"label": "画面方向", "meaning": "Androidが分類した画面の向き。連続した角度とは別の値です。"},
+    "29": {"label": "静止検知", "meaning": "端末が静止したことを知らせるイベント。連続サンプリングではありません。"},
+    "30": {"label": "動き検知", "meaning": "端末の動きを知らせるイベント。連続サンプリングではありません。"},
+    "34": {"label": "装着検知", "meaning": "グラスが装着中かを示すイベント。Androidでは1が装着、0が取り外しです。", "fields": ["on_body"], "unit": null},
+    "35": {"label": "加速度・未校正", "meaning": "重力を含むXYZ加速度に続き、利用可能ならバイアス推定値が入ります。", "fields": ["x", "y", "z", "bias_x", "bias_y", "bias_z"], "unit": "m/s²"}
+  },
+  "vendor": {
+    "com.google.matrix.sensor.proximity": {"label": "近接", "meaning": "Puck側の近・遠の変化を示す独自センサー。観測値は0と5です。"},
+    "com.google.matrix.sensor.ambient_light": {"label": "照度", "meaning": "Puck側の独自照度チャンネル。先頭が照度の報告値で、追加フィールドの定義は未確認です。"},
+    "com.google.matrix.sensor.magnetic_field": {"label": "磁気・校正済み", "meaning": "Puck側のXYZ方向の磁場。Androidの標準磁気センサーとは別に公開されています。", "fields": ["x", "y", "z"], "unit": null},
+    "com.google.matrix.sensor.magnetic_field_uncalibrated": {"label": "磁気・未校正", "meaning": "Puck側の磁場XYZと、バイアスの報告値XYZです。", "fields": ["x", "y", "z", "bias_x", "bias_y", "bias_z"], "unit": null},
+    "com.google.sensor.gyro_temperature": {"label": "IMU温度", "meaning": "IMU内部の温度。室温やバッテリー温度とは別のチャンネルです。", "fields": ["temperature"], "unit": "°C"}
+  }
+}

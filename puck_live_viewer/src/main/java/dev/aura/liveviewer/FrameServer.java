@@ -108,7 +108,7 @@ final class FrameServer implements AutoCloseable {
             if (method.equals("GET") && path.equals("/sensors") && sensors != null) {
                 streamSensors(output, sensorAfter);
             } else if (method.equals("GET") && path.equals("/status")) {
-                var data = new JSONObject().put("rgb", status(rgb)).put("depth", status(depth));
+                var data = new JSONObject().put("rgb", rgb.status()).put("depth", depth.status());
                 respond(output, "200 OK", "application/json", "",
                         data.toString().getBytes(StandardCharsets.UTF_8));
             } else if (method.equals("GET") && (path.equals("/rgb") || path.equals("/depth")
@@ -167,17 +167,6 @@ final class FrameServer implements AutoCloseable {
             pending.setLength(0);
             after = batch.next() - 1;
         }
-    }
-
-    private static JSONObject status(CameraFeed feed) throws JSONException {
-        var frame = feed.latestFrame();
-        long now = SystemClock.elapsedRealtime();
-        long lastInput = feed.lastInputMs();
-        return new JSONObject().put("state", feed.state())
-                .put("width", feed.width).put("height", feed.height)
-                .put("fps", frame == null ? 0 : frame.fps())
-                .put("ageMs", frame == null ? -1 : Math.max(0, now - frame.timeMs()))
-                .put("inputAgeMs", lastInput < 0 ? -1 : Math.max(0, now - lastInput));
     }
 
     private static String readLine(BufferedInputStream input) throws IOException {
