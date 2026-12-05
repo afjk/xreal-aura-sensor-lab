@@ -3,12 +3,54 @@ from pathlib import Path
 import subprocess
 from threading import Event
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import transport
 from attitude import Attitude
 from puck_input import Contacts, discover, parse_event
-from sensor_lab import Hub
+from puck_setup import ConnectionSetup
+from sensor_lab import Hub, SetupRequired, resolve_connection
+
+
+class ConnectionTest(unittest.TestCase):
+    hosts = ("169.254.2.1", "169.254.1.1")
+
+    def test_auto_detects_glasses_without_adb(self):
+        with patch("sensor_lab.direct_hosts", return_value=self.hosts[0]), patch("sensor_lab.adb_path") as adb:
+            self.assertEqual(resolve_connection(Mock(), "auto", self.hosts), ("glasses", self.hosts[0], None, None))
+        adb.assert_not_called()
+
+    def test_glasses_start_before_usb_is_ready(self):
+        capture = Mock()
+        setup = ConnectionSetup("glasses", self.hosts, None, None, Event(), capture, allow_glasses=True, allow_puck=False)
+        with patch("sensor_lab.direct_hosts", return_value=None), patch("sensor_lab.adb_path") as adb:
+            with self.assertRaises(SetupRequired):
+                resolve_connection(Mock(), "glasses", self.hosts)
+            adb.assert_not_called()
+        with patch("puck_setup.direct_hosts", side_effect=[None, self.hosts[1]]), patch("puck_setup.adb_path") as adb:
+            setup.detect()
+            self.assertFalse(setup.snapshot()["viewing"])
+            setup.detect()
+            adb.assert_not_called()
+        capture.assert_called_once_with("glasses", self.hosts[1], None, None)
+        self.assertTrue(setup.snapshot()["viewing"])
+
+    def test_auto_wait_recovers_when_glasses_appear(self):
+        capture = Mock()
+        setup = ConnectionSetup("auto", self.hosts, None, None, Event(), capture, allow_glasses=True, allow_puck=True)
+        with patch("puck_setup.direct_hosts", side_effect=[None, self.hosts[0]]), patch("puck_setup.adb_path", return_value=None):
+            setup.detect()
+            setup.detect()
+        capture.assert_called_once_with("glasses", self.hosts[0], None, None)
+
+    def test_puck_wait_can_be_selected_from_connection_screen(self):
+        setup = ConnectionSetup("auto", self.hosts, None, None, Event(), Mock(), allow_glasses=True, allow_puck=True)
+        setup.submit("puck")
+        setup.perform(setup.actions.get_nowait())
+        with patch.object(setup, "probe") as probe, patch("puck_setup.direct_hosts") as direct:
+            setup.detect()
+        probe.assert_called_once_with()
+        direct.assert_not_called()
 
 
 class PoseTest(unittest.TestCase):

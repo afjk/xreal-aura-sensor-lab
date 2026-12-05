@@ -115,10 +115,7 @@ def usb_event(port, packet):
     return record
 
 
-def run_direct(hosts, hub, halt):
-    host = direct_hosts(hosts)
-    if host is None:
-        raise RuntimeError("AURA USB Ethernet が見つかりません。接続とIP設定を確認してください。")
+def run_direct(host, hub, halt):
     hub.connection("glasses", f"USB Ethernet {host}")
 
     def receive(port):

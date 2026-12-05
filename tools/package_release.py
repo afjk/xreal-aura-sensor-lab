@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WINDOWS_PYTHON_URL = "https://www.python.org/ftp/python/3.13.13/python-3.13.13-embed-amd64.zip"
 WINDOWS_PYTHON_SHA256 = "8766a8775746235e23cf5aee5027ab1060bb981d93110577adcf3508aa0cbd55"
 DESKTOP_FILES = (
-    "README.md", "Start-Mac.command", "Start-Windows.cmd", "Setup-Puck-Mac.command",
+    "README.md", "Start-Mac.command", "Start-Windows.cmd", "Start-Glasses-Mac.command",
+    "Start-Glasses-Windows.cmd", "Setup-Puck-Mac.command",
     "Setup-Puck-Windows.cmd", "sensor_lab.py", "transport.py", "attitude.py", "attitude.js",
     "aura_imu.py", "descriptions.py", "puck_input.py", "puck_setup.py", "index.html", "setup.html",
 )
