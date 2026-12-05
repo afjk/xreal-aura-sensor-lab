@@ -1,4 +1,5 @@
 # AURA Sensor Lab
+<img width="1920" height="1130" alt="image" src="https://github.com/user-attachments/assets/69138a84-9ae6-45ae-b350-4a25788215f7" />
 
 XREAL AURAのセンサー値をブラウザで見ながら、プログラムで処理しやすいUTF-8のJSON Linesに記録できます。ビューアは `127.0.0.1` で動作します。XREALの非公式ツールです。
 
