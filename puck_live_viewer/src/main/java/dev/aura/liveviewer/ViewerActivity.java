@@ -8,11 +8,11 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
-import android.hardware.camera2.CameraManager;
 import android.hardware.SensorManager;
+import android.hardware.camera2.CameraManager;
 import android.location.LocationManager;
-import android.os.Bundle;
 import android.os.BatteryManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
@@ -39,6 +39,7 @@ public final class ViewerActivity extends ComponentActivity {
     private HandlerThread captureThread;
     private Handler captureHandler;
     private FrameServer server;
+    private DatasetRecorder recorder;
     private CameraFeed rgb;
     private CameraFeed depth;
     private SensorFeed sensors;
@@ -102,13 +103,37 @@ public final class ViewerActivity extends ComponentActivity {
         CameraManager cameras = getSystemService(CameraManager.class);
         rgb = new CameraFeed(cameras, captureHandler, "0", ImageFormat.YUV_420_888, 1920, 1080);
         depth = new CameraFeed(cameras, captureHandler, "11", ImageFormat.DEPTH16, 160, 160);
+        recorder = new DatasetRecorder(this, this::datasetChanged);
+        recorder.drainFrames =
+                done ->
+                        captureHandler.postDelayed(
+                                () -> {
+                                    rgb.drainRecording();
+                                    depth.drainRecording();
+                                    done.run();
+                                },
+                                110);
+        if (sensors != null) sensors.recorder = recorder;
         try (var html = getAssets().open("viewer.html")) {
             server = new FrameServer(DEVICE_PORT, key, html.readAllBytes(), rgb, depth, sensors,
-                    this::restartDepth, () -> runOnUiThread(this::finish));
+                            this::restartDepth,
+                            () -> runOnUiThread(this::finish),
+                            recorder);
         } catch (IOException error) {
             Log.e(TAG, "Could not start USB viewer", error);
             status.setText("Could not start the USB viewer.");
         }
+    }
+
+    private void datasetChanged() {
+        var run = recorder.run;
+        if (xr != null) xr.sampleHandJoints = run == null || run.preview;
+        if (run != null) recorder.seed(sensors);
+        captureHandler.post(
+                () -> {
+                    rgb.recording(run);
+                    depth.recording(run);
+                });
     }
 
     private void windowContent() {
@@ -188,6 +213,7 @@ public final class ViewerActivity extends ComponentActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (recorder != null) recorder.stop(null, "USB viewer paused");
         if (captureHandler != null) captureHandler.post(this::stopCameras);
         if (xr != null) xr.stop();
         if (sensorHandler != null) {

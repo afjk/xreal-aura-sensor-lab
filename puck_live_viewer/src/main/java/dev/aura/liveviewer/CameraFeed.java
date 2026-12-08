@@ -9,6 +9,10 @@ import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureFailure;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.SessionConfiguration;
 import android.media.Image;
@@ -17,13 +21,14 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.LinkedHashMap;
 import java.util.List;
-
-import org.json.JSONException;
-import org.json.JSONObject;
 
 final class CameraFeed {
     record Frame(long sequence, long timeMs, long timestampNs, double fps, byte[] jpeg, byte[] rawDepth) {}
@@ -32,8 +37,151 @@ final class CameraFeed {
     private static final int FAR_MM = 6000;
     private static final int[] DEPTH_COLORS = depthColors();
 
-    final int width;
-    final int height;
+    volatile int width, height;
+    private final int defaultWidth, defaultHeight;
+    private DatasetRecorder.Run recording;
+    private DatasetRecorder.Run.Stream stream;
+    private final LinkedHashMap<Long, TotalCaptureResult> results = new LinkedHashMap<>();
+    private boolean preview = true;
+
+    private record Pending(
+            DatasetRecorder.Run owner,
+            DatasetRecorder.Run.Stream stream,
+            long number,
+            long ts,
+            long received,
+            byte[] data) {}
+
+    private final java.util.ArrayDeque<Pending> pending = new java.util.ArrayDeque<>();
+    private final Runnable expire = () -> flushPending(false);
+
+    void drainRecording() {
+        flushPending(true);
+    }
+
+    private void flushPending(boolean all) {
+        handler.removeCallbacks(expire);
+        while (!pending.isEmpty()) {
+            var p = pending.peek();
+            var result = results.get(p.ts);
+            if (!all
+                    && result == null
+                    && pending.size() < 4
+                    && SystemClock.elapsedRealtimeNanos() - p.received < 100_000_000L) {
+                handler.postDelayed(expire, 25);
+                break;
+            }
+            pending.remove();
+            results.remove(p.ts);
+            p.owner.frame(
+                    p.stream,
+                    p.number,
+                    p.ts,
+                    p.received,
+                    result == null ? null : result.getFrameNumber(),
+                    result == null ? null : result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+                    result == null
+                            ? null
+                            : CaptureCameras.rect(result.get(CaptureResult.SCALER_CROP_REGION)),
+                    p.data);
+        }
+    }
+
+    void recording(DatasetRecorder.Run value) {
+        if (recording == value) return;
+        flushPending(true);
+        recording = value;
+        stream =
+                value == null
+                        ? null
+                        : value.streams.get(format == ImageFormat.DEPTH16 ? "depth" : "rgb");
+        preview = value == null || value.preview;
+        int w = stream == null ? defaultWidth : stream.size.getWidth(),
+                h = stream == null ? defaultHeight : stream.size.getHeight();
+        if (w != width || h != height) {
+            boolean open = reader != null;
+            stop();
+            width = w;
+            height = h;
+            if (open) start();
+        }
+    }
+
+    private final CameraCaptureSession.CaptureCallback captureResults =
+            new CameraCaptureSession.CaptureCallback() {
+                @Override
+                public void onCaptureCompleted(
+                        CameraCaptureSession session,
+                        CaptureRequest req,
+                        TotalCaptureResult result) {
+                    if (stream == null || !recording.accepting) return;
+                    Long time = result.get(CaptureResult.SENSOR_TIMESTAMP);
+                    stream.results.incrementAndGet();
+                    if (time == null) return;
+                    stream.observe(time, false);
+                    try {
+                        var parameters = new JSONObject();
+                        var intrinsic = result.get(CaptureResult.LENS_INTRINSIC_CALIBRATION);
+                        var distortion = result.get(CaptureResult.LENS_DISTORTION);
+                        if (intrinsic != null)
+                            parameters.put("intrinsics", new org.json.JSONArray(intrinsic));
+                        if (distortion != null)
+                            parameters.put("distortion", new org.json.JSONArray(distortion));
+                        if (parameters.length() > 0
+                                && (stream.captureCalibration == null
+                                        || !stream.captureCalibration
+                                                .optJSONObject("value")
+                                                .toString()
+                                                .equals(parameters.toString()))) {
+                            stream.captureCalibration =
+                                    DashboardSensors.object(
+                                            "source",
+                                            "Camera2 TotalCaptureResult",
+                                            "capture_ns",
+                                            "" + time,
+                                            "value",
+                                            parameters);
+                            recording.sensor(
+                                    DashboardSensors.object(
+                                                    "kind",
+                                                    "camera_calibration",
+                                                    "stream",
+                                                    stream.kind,
+                                                    "parameters",
+                                                    stream.captureCalibration)
+                                            .toString());
+                        }
+                    } catch (JSONException invalid) {
+                        Log.w(ViewerActivity.TAG, "Invalid capture calibration", invalid);
+                    }
+                    results.put(time, result);
+                    flushPending(false);
+                    if (results.size() > 64) results.remove(results.keySet().iterator().next());
+                    Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                    recording.sensor(
+                            DashboardSensors.object(
+                                            "kind",
+                                            "camera_result",
+                                            "stream",
+                                            stream.kind,
+                                            "capture_ns",
+                                            "" + time,
+                                            "camera_frame_number",
+                                            result.getFrameNumber(),
+                                            "exposure_ns",
+                                            exposure == null ? null : "" + exposure,
+                                            "crop_region",
+                                            CaptureCameras.rect(
+                                                    result.get(CaptureResult.SCALER_CROP_REGION)))
+                                    .toString());
+                }
+
+                @Override
+                public void onCaptureFailed(
+                        CameraCaptureSession session, CaptureRequest req, CaptureFailure failure) {
+                    if (stream != null) stream.failures.incrementAndGet();
+                }
+            };
     private final CameraManager cameras;
     private final Handler handler;
     private final String id;
@@ -58,8 +206,8 @@ final class CameraFeed {
         this.handler = handler;
         this.id = id;
         this.format = format;
-        this.width = width;
-        this.height = height;
+        this.width = defaultWidth = width;
+        this.height = defaultHeight = height;
     }
 
     @SuppressLint("MissingPermission")
@@ -112,7 +260,8 @@ final class CameraFeed {
                         try {
                             var request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                             request.addTarget(surface);
-                            session.setRepeatingRequest(request.build(), null, handler);
+                                    session.setRepeatingRequest(
+                                            request.build(), captureResults, handler);
                             state = "waiting for frames";
                         } catch (CameraAccessException | IllegalStateException error) {
                             fail("could not start capture", error);
@@ -136,11 +285,27 @@ final class CameraFeed {
         if (source != reader) return;
         try (var image = source.acquireLatestImage()) {
             if (image == null) return;
-            lastInputMs = SystemClock.elapsedRealtime();
+            long received = SystemClock.elapsedRealtimeNanos(), ts = image.getTimestamp();
+            lastInputMs = received / 1_000_000;
+            boolean save = stream != null && recording.accepting && stream.select(ts);
+            if (!save && !preview) return;
             output.reset();
-            boolean encoded = format == ImageFormat.DEPTH16 ? encodeDepth(image) : encodeRgb(image);
-            if (encoded) publish(image.getTimestamp(), output.toByteArray(),
-                    format == ImageFormat.DEPTH16 ? depthBytes.clone() : null);
+            boolean depth = format == ImageFormat.DEPTH16;
+            boolean encoded = depth ? encodeDepth(image) : encodeRgb(image);
+            byte[] jpeg = encoded ? output.toByteArray() : null;
+            byte[] raw = depth && (save || encoded) ? depthBytes.clone() : null;
+            if (save && (depth || encoded)) {
+                pending.add(
+                        new Pending(
+                                recording,
+                                stream,
+                                stream.selected,
+                                ts,
+                                received,
+                                depth ? raw : jpeg));
+                flushPending(false);
+            } else if (save) stream.dropped.incrementAndGet();
+            if (encoded && preview) publish(ts, jpeg, raw);
         } catch (RuntimeException error) {
             fail("could not encode camera frames", error);
         }
@@ -176,15 +341,18 @@ final class CameraFeed {
             }
         }
         var yuv = new YuvImage(nv21, ImageFormat.NV21, width, height, null);
-        return yuv.compressToJpeg(new Rect(0, 0, width, height), 74, output);
+        return yuv.compressToJpeg(
+                new Rect(0, 0, width, height), recording == null ? 74 : recording.quality, output);
     }
 
     private boolean encodeDepth(Image image) {
-        if (depthBitmap == null) {
+        if (depthBytes == null) {
+            depthBytes = new byte[width * height * 2];
+        }
+        if (preview && depthBitmap == null) {
             depthBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             depthPixels = new int[width * height];
-            previousRanges = new int[depthPixels.length];
-            depthBytes = new byte[depthPixels.length * 2];
+            previousRanges = new int[width * height];
         }
         var plane = image.getPlanes()[0];
         var samples = plane.getBuffer().order(ByteOrder.nativeOrder());
@@ -196,14 +364,16 @@ final class CameraFeed {
                 int packed = samples.getShort(row + x * plane.getPixelStride()) & 0xffff;
                 int range = packed & 0x1fff;
                 int index = y * width + x;
+                if (preview) {
                 changed |= previousRanges[index] != range;
                 previousRanges[index] = range;
+                    depthPixels[index] = DEPTH_COLORS[range];
+                }
                 depthBytes[index * 2] = (byte) packed;
                 depthBytes[index * 2 + 1] = (byte) (packed >>> 8);
-                depthPixels[index] = DEPTH_COLORS[range];
             }
         }
-        if (!changed) return false;
+        if (!preview || !changed) return false;
         depthBitmap.setPixels(depthPixels, 0, width, 0, 0, width, height);
         return depthBitmap.compress(Bitmap.CompressFormat.JPEG, 90, output);
     }
@@ -282,6 +452,16 @@ final class CameraFeed {
     private void fail(String message, Throwable error) {
         if (error == null) Log.w(ViewerActivity.TAG, id + ": " + message);
         else Log.e(ViewerActivity.TAG, id + ": " + message, error);
+        if (recording != null && stream != null)
+            recording.sensor(
+                    DashboardSensors.object(
+                                    "kind",
+                                    "camera_status",
+                                    "stream",
+                                    stream.kind,
+                                    "state",
+                                    message)
+                            .toString());
         stop();
         state = message;
     }
@@ -299,6 +479,8 @@ final class CameraFeed {
         depthPixels = null;
         previousRanges = null;
         depthBytes = null;
+        flushPending(true);
+        results.clear();
         latest = null;
         lastInputMs = -1;
         state = "paused";

@@ -1,5 +1,7 @@
 package dev.aura.liveviewer;
 
+import static dev.aura.liveviewer.DashboardSensors.object;
+
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -36,12 +38,28 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import static dev.aura.liveviewer.DashboardSensors.object;
 
 public final class StandaloneActivity extends ComponentActivity {
     private static final String HOST = "dashboard.aura.invalid", HEAD = "android.permission.HEAD_TRACKING", HAND = "android.permission.HAND_TRACKING";
-    private static final Set<String> PAGES = Set.of("home","sensors","pose","head","hands","gps","input","cameras");
-    private static final Set<String> ASSETS = Set.of("/", "/attitude.js", "/gps.js", "/leaflet/leaflet.js", "/leaflet/leaflet.css");
+    private static final Set<String> PAGES =
+            Set.of(
+                    "home",
+                    "sensors",
+                    "pose",
+                    "head",
+                    "hands",
+                    "gps",
+                    "input",
+                    "cameras",
+                    "recording");
+    private static final Set<String> ASSETS =
+            Set.of(
+                    "/",
+                    "/attitude.js",
+                    "/gps.js",
+                    "/recording.js",
+                    "/leaflet/leaflet.js",
+                    "/leaflet/leaflet.css");
     private final String key = UUID.randomUUID().toString().replace("-","");
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread ioThread = new HandlerThread("Dashboard sensors"), cameraThread = new HandlerThread("Dashboard cameras");
@@ -51,6 +69,9 @@ public final class StandaloneActivity extends ComponentActivity {
     private XrFeed xr;
     private GpsFeed gps;
     private CameraFeed rgb, depth;
+    private DatasetRecorder recorder;
+    private SensorFeed recordingSensors;
+    private boolean rawStarted;
     private PuckTouchpad web;
     private final OnBackPressedCallback stopMeasuring = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { measurePad(false); }
@@ -58,7 +79,8 @@ public final class StandaloneActivity extends ComponentActivity {
     private volatile JSONObject battery;
     private String page = "home";
     private long pageSequence;
-    private boolean resumed, capturing;
+    private volatile boolean resumed;
+    private boolean capturing;
     private final Runnable reopenDepth = () -> depth.start();
     private final BroadcastReceiver power = new BroadcastReceiver() {
         @Override public void onReceive(Context ctx, Intent data) {
@@ -79,8 +101,20 @@ public final class StandaloneActivity extends ComponentActivity {
             sensors = new DashboardSensors(getSystemService(SensorManager.class),io,
                     new JSONObject(new String(stream.readAllBytes(),StandardCharsets.UTF_8)));
         } catch (IOException | JSONException e) { throw new IllegalStateException(e); }
-        xr = new XrFeed(this,telemetry::event,true,true);
-        gps = new GpsFeed(getSystemService(LocationManager.class),main,telemetry::event);
+        recorder = new DatasetRecorder(this, this::datasetChanged);
+        recorder.drainFrames =
+                done ->
+                        cameraHandler.postDelayed(
+                                () -> {
+                                    rgb.drainRecording();
+                                    depth.drainRecording();
+                                    done.run();
+                                },
+                                110);
+        recordingSensors = new SensorFeed(getSystemService(SensorManager.class), io);
+        recordingSensors.recorder = recorder;
+        xr = new XrFeed(this, this::xrEvent, true, true);
+        gps = new GpsFeed(getSystemService(LocationManager.class), main, this::xrEvent);
         var manager = getSystemService(CameraManager.class);
         rgb = new CameraFeed(manager,cameraHandler,"0",ImageFormat.YUV_420_888,1920,1080);
         depth = new CameraFeed(manager,cameraHandler,"11",ImageFormat.DEPTH16,160,160);
@@ -99,13 +133,56 @@ public final class StandaloneActivity extends ComponentActivity {
 
     private boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
+    private void xrEvent(JSONObject event) {
+        telemetry.event(event);
+        recorder.event(event);
+    }
+
+    private void datasetChanged() {
+        if (isDestroyed()) return;
+        var run = recorder.run;
+        xr.sampleHandJoints = run == null || run.preview;
+        cameraHandler.post(
+                () -> {
+                    rgb.recording(run);
+                    depth.recording(run);
+                });
+        io.post(
+                () -> {
+                    if (run != null) {
+                        if (!run.preview) sensors.stop();
+                        if (run.settings.optBoolean("imu", true) && !rawStarted) {
+                            rawStarted = true;
+                            recordingSensors.start();
+                        }
+                    } else {
+                        if (rawStarted) {
+                            recordingSensors.stop();
+                            rawStarted = false;
+                        }
+                        if (resumed) sensors.start();
+                    }
+                });
+        if (!isDestroyed()) syncStreams();
+    }
+
     private void syncStreams() {
         boolean home = page.equals("home");
-        if (resumed && (home || page.equals("head") || page.equals("hands"))) xr.start(has(HEAD),has(HAND));
+        var capture = recorder.run;
+        boolean track = capture != null && capture.settings.optBoolean("head", true);
+        boolean location = capture != null && capture.settings.optBoolean("gps", true);
+        if (resumed && (track || home || page.equals("head") || page.equals("hands")))
+            xr.start(has(HEAD), has(HAND));
         else xr.stop();
-        if (resumed && (home || page.equals("gps") || page.equals("pose"))) gps.start(has(Manifest.permission.ACCESS_FINE_LOCATION));
+        if (resumed && (location || home || page.equals("gps") || page.equals("pose")))
+            gps.start(has(Manifest.permission.ACCESS_FINE_LOCATION));
         else gps.stop();
-        boolean wantCamera = resumed && has(Manifest.permission.CAMERA) && (home || page.equals("cameras"));
+        boolean wantCamera =
+                resumed
+                        && has(Manifest.permission.CAMERA)
+                        && (capture != null && !capture.streams.isEmpty()
+                                || home
+                                || page.equals("cameras"));
         if (capturing == wantCamera) return;
         capturing = wantCamera;
         cameraHandler.post(() -> {
@@ -128,6 +205,7 @@ public final class StandaloneActivity extends ComponentActivity {
 
     @Override protected void onPause() {
         resumed = false;
+        recorder.stop(null, "Standalone activity paused");
         syncStreams();
         io.post(sensors::stop);
         unregisterReceiver(power);
@@ -148,6 +226,7 @@ public final class StandaloneActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        recorder.stop(null, "Standalone activity destroyed");
         ioThread.quitSafely(); cameraThread.quitSafely();
         web.destroy();
         super.onDestroy();
@@ -225,7 +304,15 @@ public final class StandaloneActivity extends ComponentActivity {
                     boolean html = "/".equals(path);
                     String mime = html ? "text/html" : path.endsWith(".css") ? "text/css" : "application/javascript";
                     return response(200,mime,getAssets().open(html ? "index.html" : path.substring(1)),
-                            Map.of("Cache-Control","no-store","Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data: https://tile.openstreetmap.org; base-uri 'none'; form-action 'none'"));
+                            Map.of(
+                                    "Cache-Control",
+                                    "no-store",
+                                    "Content-Security-Policy",
+                                    "default-src 'none'; script-src 'self' 'unsafe-inline';"
+                                        + " style-src 'self' 'unsafe-inline'; connect-src 'self';"
+                                        + " img-src 'self' blob: data:"
+                                        + " https://tile.openstreetmap.org; base-uri 'none';"
+                                        + " form-action 'none'"));
                 }
                 if (!key.equals(req.getRequestHeaders().entrySet().stream()
                         .filter(e -> e.getKey().equalsIgnoreCase("X-Viewer-Key")).map(Map.Entry::getValue).findFirst().orElse("")))
@@ -233,7 +320,9 @@ public final class StandaloneActivity extends ComponentActivity {
                 if ("POST".equals(req.getMethod())) return command(path,uri);
                 if (!"GET".equals(req.getMethod())) return json(404,null);
                 return switch (path) {
-                    case "/api/status" -> json(200,status());
+                    case "/api/status" -> json(200, status());
+                    case "/api/dataset/options" -> json(200, recorder.options());
+                    case "/api/dataset/status" -> json(200, recorder.status());
                     case "/api/telemetry" -> json(200,telemetry.snapshot(sensors.poses(),web.snapshot()));
                     case "/api/latest" -> json(200,sensors.latest(uri.getQueryParameter("sensor")));
                     case "/api/series" -> json(200,sensors.series(uri.getQueryParameter("sensor")));
@@ -255,6 +344,22 @@ public final class StandaloneActivity extends ComponentActivity {
 
         private WebResourceResponse command(String path, Uri uri) {
             switch (path) {
+                case "/api/dataset/start" -> {
+                    try {
+                        var settings = new JSONObject(uri.getQueryParameter("settings"));
+                        if ((settings.optBoolean("rgb", true) || settings.optBoolean("depth", true))
+                                && !has(Manifest.permission.CAMERA))
+                            throw new IllegalArgumentException("カメラ権限を許可してください");
+                        recorder.local(settings);
+                        return json(200, recorder.status());
+                    } catch (Exception e) {
+                        return json(400, object("error", e.getMessage()));
+                    }
+                }
+                case "/api/dataset/stop" -> {
+                    recorder.stop(uri.getQueryParameter("id"), null);
+                    return json(200, recorder.status());
+                }
                 case "/api/view" -> {
                     String tab = uri.getQueryParameter("tab");
                     if (tab == null || !PAGES.contains(tab)) return json(404,null);

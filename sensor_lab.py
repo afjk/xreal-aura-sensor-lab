@@ -26,6 +26,7 @@ if str(HERE) not in sys.path:
 
 from transport import (APP_HOME, DIRECT_HOSTS, Puck, adb_path, apk_path, choose_puck,
                        direct_hosts, run_direct, start_thread)
+from dataset_pc import PcRecorder
 from attitude import Attitude
 from descriptions import ANDROID_FIELDS, VENDOR_FIELDS, describe
 from puck_input import InputBridge
@@ -287,7 +288,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port, captures, depth_log):
-        self.hub = self.puck = self.setup = None
+        self.hub = self.puck = self.setup = self.dataset = None
         self.depth_log = depth_log
         self.captures = captures
         self.key = secrets.token_hex(16)
@@ -299,6 +300,7 @@ class Server(ThreadingHTTPServer):
         self.puck, self.cameras = puck, cameras
         self.gps, self.inputs, self.hands, self.head = gps, inputs, hands, head
         self.hub = hub
+        self.dataset = PcRecorder(puck,self.captures) if puck else None
 
 
 class Request(BaseHTTPRequestHandler):
@@ -339,7 +341,7 @@ class Request(BaseHTTPRequestHandler):
                 self.send(200, self.server.setup_html, "text/html; charset=utf-8")
             elif target.path == "/attitude.js":
                 self.send(200, self.server.attitude_js, "application/javascript; charset=utf-8")
-            elif target.path in ("/gps.js", "/leaflet/leaflet.js", "/leaflet/leaflet.css"):
+            elif target.path in ("/gps.js", "/recording.js", "/leaflet/leaflet.js", "/leaflet/leaflet.css"):
                 asset = HERE / "web" / target.path.lstrip("/")
                 mime = "text/css" if asset.suffix == ".css" else "application/javascript"
                 self.send(200, asset.read_bytes(), mime + "; charset=utf-8")
@@ -353,6 +355,15 @@ class Request(BaseHTTPRequestHandler):
                 self.send_json(200, dict(hub.status(), cameras=self.server.cameras, depth_log=self.server.depth_log,
                                          gps=self.server.gps, inputs=self.server.inputs, hands=self.server.hands,
                                          head=self.server.head))
+            elif target.path in ("/api/dataset/status","/api/dataset/options") and self.server.dataset:
+                try:
+                    data = self.server.dataset.status() if target.path.endswith("status") else self.server.dataset.remote("/dataset/options")
+                    if target.path.endswith("options"):
+                        data["root"]=str(self.server.captures)
+                        data["cameras_enabled"]=self.server.cameras
+                    self.send_json(200,data)
+                except (OSError, ValueError, http.client.HTTPException) as error:
+                    self.send_json(503,{"error":str(error)})
             elif target.path == "/api/telemetry":
                 self.send_json(200, hub.telemetry())
             elif target.path == "/api/series":
@@ -382,6 +393,20 @@ class Request(BaseHTTPRequestHandler):
                 self.send(202)
             elif hub is None:
                 self.send(404)
+            elif urlsplit(self.path).path in ("/api/dataset/start","/api/dataset/stop") and self.server.dataset:
+                try:
+                    if urlsplit(self.path).path.endswith("start"):
+                        settings=json.loads(parse_qs(urlsplit(self.path).query)["settings"][0])
+                        if not isinstance(settings,dict):
+                            raise ValueError("Invalid dataset settings")
+                        if not self.server.cameras and (settings.get("rgb",True) or settings.get("depth",True)):
+                            raise ValueError("Cameras are disabled for this PC session")
+                        state=self.server.dataset.start(settings)
+                    else:
+                        state=self.server.dataset.stop(parse_qs(urlsplit(self.path).query).get("id",[None])[0])
+                    self.send_json(200,state)
+                except (OSError, KeyError, ValueError, http.client.HTTPException) as error:
+                    self.send_json(400,{"error":str(error)})
             elif self.path == "/api/record/start":
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
                 path = self.server.captures / f"aura-{hub.mode}-{stamp}.jsonl"
@@ -512,6 +537,13 @@ def resolve_connection(args, mode, hosts):
 
 
 def main():
+    if sys.argv[1:2] == ["dataset"]:
+        from dataset_tool import main as dataset_main
+        try:
+            return dataset_main(sys.argv[2:])
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"Dataset: {error}",file=sys.stderr)
+            return 1
     args = arguments()
     if args.stdout and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
@@ -617,6 +649,11 @@ def main():
         if server is not None and any(thread.name == "Sensor Lab browser" for thread in threads):
             server.shutdown()
         if server is not None:
+            if server.dataset and server.dataset.status()["active"]:
+                try:
+                    server.dataset.stop()
+                except (OSError, http.client.HTTPException):
+                    pass
             server.server_close()
         if input_bridge is not None:
             input_bridge.close()
